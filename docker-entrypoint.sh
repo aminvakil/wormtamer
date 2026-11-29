@@ -18,4 +18,4 @@ if [[ -e "$setup" ]]; then
     fi
 fi
 
-exec /usr/local/bin/wormtamer "$@"
+exec node /app/dist/src/main.js "$@"

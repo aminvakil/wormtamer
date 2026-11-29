@@ -20,7 +20,6 @@ COPY --from=build /app/dist/src ./dist/src
 COPY --from=build /app/node_modules ./node_modules
 COPY vendor ./vendor
 COPY package.json LICENSE ./
-COPY --chmod=755 scripts/wormtamer /usr/local/bin/wormtamer
 COPY --chmod=755 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 STOPSIGNAL SIGTERM
 USER root

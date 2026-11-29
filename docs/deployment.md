@@ -62,7 +62,7 @@ The entrypoint executes it as root under a ten-minute deadline. Failure prevents
 
 ```sh
 docker logs wormtamer
-docker exec wormtamer wormtamer --config /etc/wormtamer/config.json status
+docker exec wormtamer node /app/dist/src/main.js --config /etc/wormtamer/config.json status
 ```
 
 `status` opens a read-only harness and does not resume tasks or make external requests. It prints review keys, projects/MRs/heads, persisted workflow status, actual Pi task status/outcome, and bounded failure categories. A Pi-level fault can leave the last application status unchanged; the task outcome is authoritative. It is safe alongside the one writer.

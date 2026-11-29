@@ -45,10 +45,10 @@ async function preparePaths(config: Config, configPath: string) {
 
 async function main() {
   const args = process.argv.slice(2);
-  if (args[0] !== "--config" || !args[1] || args.length > 4) throw new Error("Usage: wormtamer --config FILE [run|status|retry KEY]");
+  if (args[0] !== "--config" || !args[1] || args.length > 4) throw new Error("Usage: node dist/src/main.js --config FILE [run|status|retry KEY]");
   const path = resolve(args[1]);
   const command = args[2] ?? "run";
-  if (!["run", "status", "retry"].includes(command) || (command === "retry") !== (args[3] !== undefined)) throw new Error("Usage: wormtamer --config FILE [run|status|retry KEY]");
+  if (!["run", "status", "retry"].includes(command) || (command === "retry") !== (args[3] !== undefined)) throw new Error("Usage: node dist/src/main.js --config FILE [run|status|retry KEY]");
   const config = await loadConfig(path);
   process.umask(0o077);
   if (command === "status") {

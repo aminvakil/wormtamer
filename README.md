@@ -43,7 +43,7 @@ For `gemini.base_url`, use the endpoint root (for example `https://gemini.exampl
 
 ```sh
 docker logs wormtamer
-docker exec wormtamer wormtamer --config /etc/wormtamer/config.json status
+docker exec wormtamer node /app/dist/src/main.js --config /etc/wormtamer/config.json status
 ```
 
 Status is read-only. Retrying a terminal failure is a local command run **with the service stopped**, as described in [deployment](docs/deployment.md#retry-a-failed-review).
