@@ -26,4 +26,4 @@ After implementation:
 1. Move durable decisions into the relevant document under `docs/agents/`.
 2. Delete the completed plan; Git retains its history.
 
-Plans describe intent and observable acceptance criteria. They are not work logs: do not record routine command output, successful test runs, link checks, or `git diff` inspection.
+Plans describe intent and observable acceptance criteria. They are not work logs: do not record routine command output, check results, or `git diff` inspection.

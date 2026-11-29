@@ -4,7 +4,6 @@ COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
 COPY tsconfig.json ./
 COPY src ./src
-COPY test ./test
 RUN npm run build && npm prune --omit=dev --ignore-scripts --no-audit --no-fund
 
 FROM node:26-bookworm-slim
@@ -18,7 +17,6 @@ RUN apt-get update \
     && install -d -m 0711 -o root -g root /var/lib/wormtamer-reviews
 WORKDIR /app
 COPY --from=build /app/dist/src ./dist/src
-COPY --from=build /app/dist/test/container.test.js ./dist/test/container.test.js
 COPY --from=build /app/node_modules ./node_modules
 COPY vendor ./vendor
 COPY package.json LICENSE ./

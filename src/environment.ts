@@ -35,7 +35,7 @@ type Pending = {
 /**
  * One credential-free helper per prepared cwd. The application must prepare cwd,
  * cwd/../.home and cwd/../.tmp, accessible to the helper identity, before env().
- * Production uses uid/gid 65532; explicit overrides are for unprivileged tests.
+ * Helpers use uid/gid 65532.
  * Await release(cwd) before deleting a completed review's workspace. Neither
  * cleanup, release nor close deletes workspaces, homes, temp files, or spill files.
  */
@@ -43,9 +43,8 @@ export class EnvironmentPool {
   private readonly environments = new Map<string, HelperEnvironment>();
   private closing?: Promise<void>;
 
-  constructor(private readonly identity: { uid?: number; gid?: number } = {}) {
-    if ((identity.uid === undefined && process.getuid?.() === 65532) ||
-        (identity.gid === undefined && process.getgid?.() === 65532)) {
+  constructor() {
+    if (process.getuid?.() === 65532 || process.getgid?.() === 65532) {
       throw new Error("The service must run under a different identity from review helpers");
     }
   }
@@ -55,7 +54,7 @@ export class EnvironmentPool {
     const path = resolve(cwd);
     let environment = this.environments.get(path);
     if (!environment) {
-      environment = new HelperEnvironment(path, this.identity);
+      environment = new HelperEnvironment(path);
       this.environments.set(path, environment);
     }
     return environment;
@@ -86,11 +85,11 @@ class HelperEnvironment implements ExecutionEnv {
   private stopped = false;
   private closing?: Promise<void>;
 
-  constructor(public cwd: string, identity: { uid?: number; gid?: number }) {
+  constructor(public cwd: string) {
     this.child = fork(new URL("./environment-worker.js", import.meta.url), [], {
       cwd,
-      uid: identity.uid ?? 65532,
-      gid: identity.gid ?? 65532,
+      uid: 65532,
+      gid: 65532,
       env: {
         PATH: "/usr/local/bin:/usr/bin:/bin",
         HOME: resolve(cwd, "..", ".home"),

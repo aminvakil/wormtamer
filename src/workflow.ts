@@ -25,14 +25,12 @@ export type WorkflowDependencies = {
   environments: { env(cwd: string): ExecutionEnv; release(cwd: string): Promise<void> };
   agent: AgentChange;
   log: Log;
-  // Internal clock durations let boundary tests run without real minute-long sleeps.
-  timing?: { ci: number; slot: number; retry: number; review: number };
 };
 const mrKey = (job: Job) => `${job.projectId}/${job.iid}`;
 
 export function createWorkflow(deps: WorkflowDependencies) {
   const { config, gitlab, workspace, environments, log } = deps;
-  const timing = deps.timing ?? { ci: 60_000, slot: 5_000, retry: 5_000, review: 10 * 60_000 };
+  const timing = { ci: 60_000, slot: 5_000, retry: 5_000, review: 10 * 60_000 };
   const secrets = [config.gitlab.personal_access_token, config.gemini.api_key];
   const jobOf = async (runtime: Runtime, context: Context) => {
     const job = await runtime.snapshot(Review, runtime.conversationId, context);

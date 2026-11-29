@@ -21,8 +21,6 @@ interface WorkspaceOptions {
   root: string;
   gitlabBaseURL: string;
   gitlabToken: string;
-  uid?: number;
-  gid?: number;
 }
 
 const revision = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
@@ -33,8 +31,6 @@ export class Workspace {
   private readonly root: string;
   private readonly baseURL: string;
   private readonly token: string;
-  private readonly uid: number;
-  private readonly gid: number;
 
   constructor(options: WorkspaceOptions) {
     try {
@@ -44,9 +40,6 @@ export class Workspace {
       this.root = resolve(options.root);
       this.baseURL = base.href.replace(/\/+$/, "");
       this.token = options.gitlabToken;
-      this.uid = options.uid ?? 65532;
-      this.gid = options.gid ?? 65532;
-      if (![this.uid, this.gid].every(n => Number.isSafeInteger(n) && n >= 0)) throw invalid();
     } catch {
       throw invalid();
     }
@@ -181,7 +174,7 @@ export class Workspace {
       }
       await new Promise<void>((resolve, reject) => {
         const child = spawn(process.execPath, [fileURLToPath(new URL("./workspace-cleanup.js", import.meta.url))], {
-          cwd: path, uid: this.uid, gid: this.gid,
+          cwd: path, uid: 65532, gid: 65532,
           env: {
             PATH: "/usr/local/bin:/usr/bin:/bin", HOME: join(path, ".home"),
             TMPDIR: join(path, ".tmp"), LANG: "C.UTF-8",
@@ -239,7 +232,7 @@ export class Workspace {
       for (const name of await readdir(path)) await this.handoff(join(path, name), check);
     }
     // A repository symlink must never transfer ownership of its target.
-    await lchown(path, this.uid, this.gid);
+    await lchown(path, 65532, 65532);
   }
 }
 

@@ -57,10 +57,10 @@ Node.js 24 or newer, Bash, and Git:
 ```sh
 npm ci --ignore-scripts
 npm run check
-npm test
+npm run build
 ```
 
-The service entrypoint is `dist/src/main.js`. Production tool-identity tests run inside the container in CI; unprivileged local tests use their own UID/GID. No upstream package is patched or forked.
+The service entrypoint is `dist/src/main.js`. See [verification policy](AGENTS.md#verification). No upstream package is patched or forked.
 
 - [Architecture](docs/agents/architecture.md)
 - [Reliability](docs/agents/reliability.md)

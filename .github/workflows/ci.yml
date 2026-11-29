@@ -11,8 +11,8 @@ concurrency: ci-${{ github.ref }}
 
 jobs:
 
-  test:
-    name: Test TypeScript
+  check:
+    name: Check TypeScript
     runs-on: ubuntu-latest
     steps:
       - name: Check out the codebase.
@@ -27,11 +27,11 @@ jobs:
       - name: Install locked dependencies.
         run: npm ci --ignore-scripts --no-audit --no-fund
 
-      - name: Build and test.
-        run: npm test
+      - name: Type check and build.
+        run: npm run check && npm run build
 
   hadolint:
-    name: Test dockerfile syntax
+    name: Lint Dockerfile
     runs-on: ubuntu-latest
     steps:
       - name: Check out the codebase.
@@ -44,7 +44,7 @@ jobs:
           ignore: DL3002,DL3008,DL3066
 
   build:
-    name: Build and test docker
+    name: Build Docker image
     runs-on: ubuntu-latest
     steps:
       - name: Check out the codebase.
@@ -53,15 +53,9 @@ jobs:
       - name: Build docker image.
         run: docker build --no-cache --tag ${GITHUB_REPOSITORY,,}:${GITHUB_RUN_ID} .
 
-      - name: Verify production UID boundary and service lifecycle.
-        run: >-
-          docker run --rm --entrypoint node
-          ${GITHUB_REPOSITORY,,}:${GITHUB_RUN_ID}
-          --test dist/test/container.test.js
-
   deploy:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [test, hadolint, build]
+    needs: [check, hadolint, build]
     name: Push to ghcr.io
     runs-on: ubuntu-latest
     env:

@@ -24,7 +24,7 @@ x-goog-api-key: <configured key>
 
 The endpoint must support native Gemini SSE streaming, function calls/results, thinking configuration, and Pi's request/response protocol. An OpenAI-compatible endpoint is not sufficient. The model must exist in Pi's Google catalog. No custom provider abstraction or protocol fallback is provided.
 
-The endpoint receives private repository content. Use HTTPS unless transport is confined to a suitable private network; redirects are rejected. A mock endpoint verifies request integration in the test suite, not the availability or behavior of a particular production endpoint.
+The endpoint receives private repository content. Use HTTPS unless transport is confined to a suitable private network; redirects are rejected.
 
 ## Run
 
