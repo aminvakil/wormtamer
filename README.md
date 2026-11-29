@@ -1,109 +1,73 @@
-# The simplest self-hosted AI reviewer for GitLab
+# Wormtamer
 
-**Wormtamer** reviews GitLab merge requests with Gemini and publishes one concise summary with prioritized, actionable findings. It runs as a single Go process, stores its state in SQLite, and needs no external database, queue, or agent framework.
+A small, self-hosted GitLab merge request reviewer built on **Pi Durable**.
 
-> **Development status:** Wormtamer is under active development. Behavior, configuration, and persisted state may change between releases, including breaking changes.
+Wormtamer polls configured projects, reviews ready MR revisions with Gemini, and posts one Markdown review. There is no HTTP server, webhook configuration, web panel, or external queue.
 
 ## What it does
 
-- Accepts authenticated GitLab merge request webhooks
-- Reconciles open merge requests periodically so missed webhooks do not lose reviews
-- Delays new revisions by a configurable [grace period](docs/agents/reliability.md#review-grace-period) to avoid reviewing quickly superseded heads
-- Optionally [waits for successful CI](docs/agents/reliability.md#wait-for-ci) without spending review attempts or blocking other reviews
-- Starts reviews with bounded merge request metadata and changed-file diffs
-- Prepares disposable Git working directories for the current repository and, when enabled, every other authorized repository
-- Gives Gemini Pi-style `read` and unrestricted `bash` tools under a credential-free review identity, plus [codemode](docs/agents/architecture.md#codemode) to chain calls and select evidence in one model turn
-- After an MR closes or merges, lets Gemini derive at most one repository-scoped advisory lesson from its diff, comments, and Wormtamer review
-- Validates model output before posting an idempotent review note, while retained SQLite state suppresses another review and note for a rebased head with the same GitLab patch ID
-- Persists webhook, job, patch-equivalence, result, publication, feedback, and advisory-memory state in SQLite
-- Shows persisted workflow and runtime-memory state in a built-in read-only web panel
+- Reconciles open, non-draft MRs at startup and every five minutes after a scan.
+- Optionally waits for successful CI, without blocking other eligible reviews.
+- Gives every review access to every configured repository, with the current repository checked out at the exact MR head.
+- Uses Pi Durable's unmodified `read`, `bash`, and `codemode` tools and their supplied instructions.
+- Uses the [pi-review rubric and base-branch prompt verbatim](vendor/pi-review/README.md), including its verdict and human-reviewer callouts.
+- Resumes agent work and durable waits from SQLite after restart; retains unfinished workspaces.
+- Reconciles publication markers after interrupted GitLab writes and suppresses equivalent patches within retained deployment state.
 
-Wormtamer supports GitLab 17 and newer. Each deployment serves one team and runs as one process and one replica.
+Automatic lesson extraction is [deferred](docs/plans/automatic-review-lessons.md). This is a fresh-deployment stack: it imports no previous database, comments, or memories.
 
-Patch equivalence uses GitLab's whitespace-insensitive patch IDs. It can therefore suppress a whitespace-only update or reuse a review after target-branch context changes. Exact head SHA remains the review and finding identity. Equivalence is retained only in SQLite: after database loss, an unchanged head can still be recovered from its marked note, but a rebased head is reviewed and published again.
+## Configure and run
 
-## Deliberately small
+Requirements: Docker, a GitLab 17+ bot PAT with `api` scope and Reporter access to each configured repository, and a Gemini API key. The configured model must be available in Pi's Google catalog and support the configured thinking level.
 
-Wormtamer does not require PostgreSQL, Redis, a queue service, multiple workers, or a control plane. Reviews run in disposable Git working directories with ordinary local `read` and `bash` capabilities. Credentials and SQLite state remain inaccessible to the dedicated review-tool identity; final validation and publication remain application-owned.
+1. Copy `config.example.json` to a private configuration file and replace credentials, model name, GitLab URL, and repository paths.
+2. Make that file root-owned with mode `0600`; do not put real credentials in version control.
+3. Run one container with separate persistent state and review-workspace volumes:
 
-Cross-repository preparation is all-or-nothing: reviews receive either no related private repositories or every other authorized repository. Runtime memory remains untrusted, repository-scoped advice. See the [security model](docs/agents/security.md) for the complete trust and authorization boundaries.
-
-## Requirements
-
-- A GitLab personal access token with `api` scope and at least the Reporter role on every authorized project
-- A GitLab webhook secret
-- A Gemini Developer API key, or a Gemini Developer API-compatible endpoint and API key, with a Gemini 3 or newer model name
-- Docker for the recommended deployment, or Go 1.27 with CGO and a C compiler for local builds
-
-## Quick start
-
-### 1. Configure
-
-Copy `config.example.json`, replace its placeholders, and set the authorized repositories. Leave `share_all_authorized_repositories` disabled unless every authorized repository has the same review audience.
-
-    cp config.example.json config.json
-
-### 2. Create persistent storage
-
-Create separate volumes for persistent SQLite state and disposable review workspaces:
-
-    docker volume create wormtamer-data
-    docker volume create wormtamer-workspaces
-
-### 3. Run
-
-    docker run --detach \
-      --name wormtamer \
-      --restart unless-stopped \
-      --stop-timeout 20 \
-      --publish 8080:8080 \
-      --volume ./config.json:/etc/wormtamer/config.json:ro \
-      --mount type=volume,src=wormtamer-data,dst=/var/lib/wormtamer \
-      --mount type=volume,src=wormtamer-workspaces,dst=/var/lib/wormtamer-reviews \
-      ghcr.io/aminvakil/wormtamer:latest
-
-### 4. Add the webhook
-
-Configure each authorized GitLab project to send merge request webhooks to:
-
-    https://wormtamer.example/webhooks/gitlab
-
-Close and merge events let Wormtamer evaluate the terminal diff, current comments, and its locally persisted review, then retain one concise advisory lesson when the combined evidence warrants memory.
-
-### 5. View the panel
-
-Open `https://wormtamer.example/` to inspect persisted review activity, findings, feedback processing, runtime memory, and non-secret effective configuration. The panel is read-only and does not probe external services while rendering. Panel access and request limiting are deployment concerns described in [Container deployment](docs/deployment.md); content-bearing model diagnostics are available only through stderr at debug log level.
-
-See [Container deployment](docs/deployment.md) for complete configuration, webhook, permissions, TLS termination, health checking, shutdown, persistence, backup, and restore guidance.
-
-### Optional setup script
-
-For deployment-specific tools, start `setup.sh` with:
-
-```bash
-#!/bin/bash
-set -Eeuo pipefail
+```sh
+docker run --detach \
+  --name wormtamer \
+  --restart unless-stopped \
+  --stop-timeout 20 \
+  --mount type=bind,src=/secure/path/config.json,dst=/etc/wormtamer/config.json,readonly \
+  --mount type=volume,src=wormtamer-state,dst=/var/lib/wormtamer \
+  --mount type=volume,src=wormtamer-reviews,dst=/var/lib/wormtamer-reviews \
+  ghcr.io/aminvakil/wormtamer:latest
 ```
 
-See [Optional startup setup](docs/deployment.md#optional-startup-setup) for the complete installation example and mounting instructions.
+No ports need to be published. `compose.yml` provides the same deployment with a local `config.json` mount.
+
+For `gemini.base_url`, use the endpoint root (for example `https://kml.myket.ir`), not an OpenAI-compatible URL. Pi uses native Gemini streaming requests under `/v1` for this configured endpoint. See [deployment](docs/deployment.md) for endpoint requirements, permissions, startup setup, operations, and backups.
+
+## Observe
+
+```sh
+docker logs wormtamer
+docker exec wormtamer wormtamer --config /etc/wormtamer/config.json status
+```
+
+Status is read-only. Retrying a terminal failure is a local command run **with the service stopped**, as described in [deployment](docs/deployment.md#retry-a-failed-review).
+
+Pi Durable stores conversations and tool results. Protect the database and backups as private source data. Tools run under a separate credential-free identity but have unrestricted local shell and network capabilities; see [security](docs/agents/security.md).
 
 ## Development
 
-    make test
-    make test-race
-    make build
+Node.js 24 or newer, Bash, and Git:
 
-The executable is written to `bin/wormtamer` and requires an explicit configuration path:
+```sh
+npm ci --ignore-scripts
+npm run check
+npm test
+npm run build
+```
 
-    ./bin/wormtamer -config /path/to/config.json
-
-## Documentation
+The service entrypoint is `dist/src/main.js`. Production tool-identity tests run inside the container in CI; unprivileged local tests use their own UID/GID. No upstream package is patched or forked.
 
 - [Architecture](docs/agents/architecture.md)
-- [Reliability guarantees](docs/agents/reliability.md)
-- [Security model](docs/agents/security.md)
-- [Container deployment](docs/deployment.md)
+- [Reliability](docs/agents/reliability.md)
+- [Security](docs/agents/security.md)
+- [Deployment](docs/deployment.md)
 
 ## License
 
-Wormtamer is licensed under the [GNU General Public License v3.0](LICENSE). The codemode JavaScript prelude adapts Pi's [MIT-licensed implementation](internal/repository/pi-codemode.LICENSE).
+[GNU GPL v3.0](LICENSE). The unchanged pi-review prompts retain their upstream [MIT license](vendor/pi-review/LICENSE).

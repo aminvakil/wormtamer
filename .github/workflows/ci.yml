@@ -12,19 +12,23 @@ concurrency: ci-${{ github.ref }}
 jobs:
 
   test:
-    name: Test Go
+    name: Test TypeScript
     runs-on: ubuntu-latest
     steps:
       - name: Check out the codebase.
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Set up Go.
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      - name: Set up Node.js.
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
-          go-version-file: go.mod
+          node-version: '24'
+          cache: npm
 
-      - name: Run Go race tests.
-        run: make test-race
+      - name: Install locked dependencies.
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build and test.
+        run: npm test
 
   hadolint:
     name: Test dockerfile syntax
@@ -49,23 +53,11 @@ jobs:
       - name: Build docker image.
         run: docker build --no-cache --tag ${GITHUB_REPOSITORY,,}:${GITHUB_RUN_ID} .
 
-      - name: Run a container of created image.
-        run: |
-          DOCKERCONTAINER=$(docker run \
-            --publish 127.0.0.1:18080:8080 \
-            --mount type=bind,src="$GITHUB_WORKSPACE/config.example.json",dst=/etc/wormtamer/config.json,readonly \
-            --detach ${GITHUB_REPOSITORY,,}:${GITHUB_RUN_ID})
-          sleep 5
-          echo "DOCKERCONTAINER=$DOCKERCONTAINER" >> $GITHUB_ENV
-
-      - name: Check if container is still running.
-        run: docker ps -f id=${DOCKERCONTAINER}
-
-      - name: Check if the port is responding.
-        run: curl -fsS http://127.0.0.1:18080/healthcheck | grep -q '^ok$'
-
-      - name: Check if the container is correctly stopped and removed.
-        run: docker stop ${DOCKERCONTAINER} && docker rm -fv ${DOCKERCONTAINER}
+      - name: Verify production UID boundary and service lifecycle.
+        run: >-
+          docker run --rm --entrypoint node
+          ${GITHUB_REPOSITORY,,}:${GITHUB_RUN_ID}
+          --test dist/test/container.test.js
 
   deploy:
     if: startsWith(github.ref, 'refs/tags/v')

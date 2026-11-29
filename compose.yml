@@ -3,13 +3,11 @@ services:
     image: ghcr.io/aminvakil/wormtamer:latest
     restart: unless-stopped
     stop_grace_period: 20s
-    ports:
-      - "8080:8080"
     volumes:
       - ./config.json:/etc/wormtamer/config.json:ro
-      - wormtamer-data:/var/lib/wormtamer
-      - wormtamer-workspaces:/var/lib/wormtamer-reviews
+      - wormtamer-state:/var/lib/wormtamer
+      - wormtamer-reviews:/var/lib/wormtamer-reviews
 
 volumes:
-  wormtamer-data:
-  wormtamer-workspaces:
+  wormtamer-state:
+  wormtamer-reviews:
