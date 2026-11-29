@@ -1,21 +1,21 @@
 {
-  "listen_address": "0.0.0.0:8080",
-  "database_path": "/var/lib/wormtamer/wormtamer.db",
+  "database_path": "/var/lib/wormtamer/reviews.sqlite",
   "review_workspace_path": "/var/lib/wormtamer-reviews",
   "log_level": "info",
   "grace_period": "1m",
-  "wait_on_ci": false,
+  "wait_on_ci": true,
   "gitlab": {
     "base_url": "https://gitlab.example",
-    "webhook_secret": "replace-me",
     "personal_access_token": "replace-me"
   },
   "gemini": {
     "api_key": "replace-me",
     "base_url": "",
     "model": "replace-me",
-    "thinking_level": "default"
+    "thinking_level": "medium"
   },
-  "authorized_repositories": ["group/project", "group/shared-contracts"],
-  "share_all_authorized_repositories": false
+  "authorized_repositories": [
+    "group/project",
+    "group/related-project"
+  ]
 }

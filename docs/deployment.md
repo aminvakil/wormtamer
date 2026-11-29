@@ -1,93 +1,30 @@
-# Container deployment
+# Deployment
 
-Wormtamer runs as one process and one replica. The container image includes the application, its CGO runtime libraries, public CA certificates, Bash, Git, ripgrep (`rg`), fd (`fd`), curl, and Python 3. Configuration, credentials, SQLite state, and disposable review workspaces remain outside the image. [Codemode](agents/architecture.md#codemode) uses an embedded QuickJS runtime in a credential-free helper; no Node installation or additional service is needed.
+Run one container and one writable Pi Durable harness per installation. Start with empty state and workspace volumes; no database or comment import is supported. Deployment is a separate operator action, not part of local development checks.
 
-## Image
+## Configuration and permissions
 
-Pull the published image from GitHub Container Registry:
+Use [config.example.json](../config.example.json). Keep the real file outside version control, root-owned and mode `0600`, and mount it read-only at `/etc/wormtamer/config.json`. The service runs as root only to prepare private state and launch credential-free UID/GID `65532` review helpers. Startup rejects unsafe private paths or a workspace parent that tools cannot traverse.
 
-```sh
-docker pull ghcr.io/aminvakil/wormtamer:latest
-```
+- `/var/lib/wormtamer`: root-owned `0700`, containing `reviews.sqlite` and its sidecars.
+- `/var/lib/wormtamer-reviews`: root-owned `0711`; exposed review roots are owned by `65532`.
+- Configuration and state ancestors must not be replaceable by the tool identity. Root-owned sticky temporary directories are allowed; ordinary group/world-writable ancestors are not.
+- Review-workspace ancestors must be traversable by the tool identity. Keep this volume separate from state/configuration.
 
-Each release updates `ghcr.io/aminvakil/wormtamer:latest`. Verify the model's expected commands in an image with:
+All configured repositories are available to every review. The single repository list is not a sharing policy. Keep the GitLab URL, PAT, model configuration, CI preference, and desired project list; there are no listen-address, webhook-secret, or sharing fields. Unknown configuration fields fail startup. Configuration defaults are documented in [architecture](agents/architecture.md#configuration).
 
-```sh
-docker run --rm --entrypoint /bin/bash ghcr.io/aminvakil/wormtamer:latest \
-  -c 'command -v bash git rg fd curl'
-```
+## Gemini endpoint
 
-## Configure
-
-Copy `config.example.json` to a location outside the repository and image, then replace every placeholder with the installation's GitLab URL, credentials, Gemini model, and authorized repositories. `log_level` accepts `debug`, `info`, `warn`, or `error` and defaults to `info` if omitted. Wormtamer does not support Gemini models earlier than version 3; see the project [compatibility baseline](agents/architecture.md#compatibility-baseline). The example already uses the container listen address and persistent database path:
-
-```sh
-cp config.example.json /secure/path/config.json
-```
-
-Leave `gemini.base_url` empty or omit it to use the Gemini Developer API directly. Set it to an HTTP or HTTPS Gemini Developer API-compatible base URL to use a custom endpoint for both reviews and feedback evaluation. Wormtamer appends `/v1/models/<model>:generateContent` and sends `gemini.api_key` in the `x-goog-api-key` header.
-
-A custom endpoint must accept and return the native Gemini Developer API behavior Wormtamer uses, including function calling, structured JSON response schemas, and thinking configuration. An OpenAI-compatible endpoint serving a Gemini model is not sufficient. The endpoint receives private merge request content and tool results and must serve the configured Gemini 3 or newer model. Wormtamer rejects model endpoint redirects and base URLs containing credentials, queries, or fragments. Use HTTPS unless the endpoint is confined to an appropriate local network.
-
-Set `grace_period` to control the initial delay before reviewing each newly observed MR revision; see [Review grace period](agents/reliability.md#review-grace-period) for its format, default, and supersession behavior. Enable `wait_on_ci` to defer new review work until CI succeeds (or GitLab confirms no pipeline); see [Wait for CI](agents/reliability.md#wait-for-ci) for defaults, durable polling, and retry semantics. The bot must be able to read the selected MR pipeline, including through GitLab's GraphQL API for merged-results pipelines.
-
-Use a GitLab personal access token with `api` scope whose user has at least the Reporter role on every authorized project.
-
-`share_all_authorized_repositories` defaults to `false`, which prepares only the repository under review. Enabling it makes every other authorized repository available as related context in every review; the current repository is never duplicated as related context. **Enable it only when every person able to view merge requests in any authorized repository may receive information derived from every other authorized repository.** Keep it disabled when repository audiences differ. The setting does not authorize unlisted repositories or request eager or exhaustive model inspection.
-
-`review_workspace_path` identifies disposable storage exposed only to the credential-free review-tool identity; the example uses `/var/lib/wormtamer-reviews`. Keep it outside the configuration and SQLite directories. Model-directed Bash has ordinary network access and can use curl without an application domain allowlist. The accepted trust boundary is documented under [Local review agent](agents/security.md#local-review-agent).
-
-Configure each authorized GitLab project to send merge request webhooks to:
+Leave `gemini.base_url` empty or omit it for Pi's stock Google endpoint. For an instance such as `https://gemini.example`, supply that root URL; Wormtamer appends `/v1` and Pi sends requests such as:
 
 ```text
-https://wormtamer.example/webhooks/gitlab
+POST /v1/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+x-goog-api-key: <configured key>
 ```
 
-The webhook secret in GitLab must equal `gitlab.webhook_secret`. Close and merge events let Wormtamer evaluate the terminal diff, current comments, and its locally persisted review. Note Hook deliveries are ignored.
+The endpoint must support native Gemini SSE streaming, function calls/results, thinking configuration, and Pi's request/response protocol. An OpenAI-compatible endpoint is not sufficient. The model must exist in Pi's Google catalog. No custom provider abstraction or protocol fallback is provided.
 
-The configuration contains plaintext credentials. Keep it outside version control, set it to mode `0600` or stricter, restrict its parent directory, and mount it read-only. The service process runs as root only so it can own private state and launch tools as fixed UID/GID `65532`; the model never receives a root process. Startup fails if the review-tool identity can access the configuration or SQLite paths. Do not pass credentials through command arguments or bake them into another image.
-
-## Optional startup setup
-
-To install deployment-specific tools without building an image, create an operator-maintained `setup.sh` outside reviewed repositories:
-
-```bash
-#!/bin/bash
-set -Eeuo pipefail
-
-apt-get update
-apt-get install -y --no-install-recommends python3-yaml python3-jinja2 ansible-core
-```
-
-Add its read-only mount to the existing service volumes in `compose.yml`:
-
-```yaml
-services:
-  wormtamer:
-    volumes:
-      - ./setup.sh:/etc/wormtamer/setup.sh:ro
-```
-
-For `docker run`, add `--mount type=bind,src=/absolute/path/setup.sh,dst=/etc/wormtamer/setup.sh,readonly`.
-
-When present, the entrypoint runs `/etc/wormtamer/setup.sh` as root using Bash with `errexit` and `pipefail`; the file does not need to be executable. Setup has a fixed ten-minute deadline, at which its process group is killed. A nonzero exit or timeout exits the container without starting Wormtamer; the container's restart policy may retry setup. Without the file, Wormtamer starts normally. Setup output goes to container logs; do not print credentials.
-
-The script runs on every container start, so make it safe to rerun. Installed packages survive a restart of the same container but not container recreation; installation may require network access again. Setup is trusted deployment code, not a model tool: keep the script read-only and inaccessible to the review-tool identity. Installed tools must be accessible to UID/GID `65532`; review commands use `PATH=/usr/local/bin:/usr/bin:/bin`. Exports in the setup script do not change that environment.
-
-## Store state and disposable workspaces
-
-Use one persistent volume for `/var/lib/wormtamer`. The SQLite database, WAL, and shared-memory files must remain together on storage that provides reliable filesystem locking. Use a separate disposable volume or filesystem for `/var/lib/wormtamer-reviews` so review activity and disk exhaustion cannot starve persistent SQLite storage.
-
-Docker-managed volumes are the simplest option:
-
-```sh
-docker volume create wormtamer-data
-docker volume create wormtamer-workspaces
-```
-
-The image initializes the state directory as root-owned mode `0700` and the review-workspace parent as root-owned mode `0711`; individual exposed review roots become owned by UID/GID `65532`. If bind mounts are used, preserve those ownership and traversal properties. Never run multiple Wormtamer containers against either volume.
-
-Size and monitor disposable capacity for complete Git histories of the current and every prepared related repository, bounded command-output spools, model-created Git worktrees, and arbitrary files created or copied by Bash. Wormtamer intentionally has no workspace-size quota. Filesystem allocation or write failure fails the active setup or tool call; it does not trigger a cleanup-and-continue fallback.
+The endpoint receives private repository content. Use HTTPS unless transport is confined to a suitable private network; redirects are rejected. A mock endpoint verifies request integration in the test suite, not the availability or behavior of a particular production endpoint.
 
 ## Run
 
@@ -96,57 +33,57 @@ docker run --detach \
   --name wormtamer \
   --restart unless-stopped \
   --stop-timeout 20 \
-  --publish 8080:8080 \
-  --mount type=bind,src=/absolute/path/config.json,dst=/etc/wormtamer/config.json,readonly \
-  --mount type=volume,src=wormtamer-data,dst=/var/lib/wormtamer \
-  --mount type=volume,src=wormtamer-workspaces,dst=/var/lib/wormtamer-reviews \
+  --mount type=bind,src=/secure/path/config.json,dst=/etc/wormtamer/config.json,readonly \
+  --mount type=volume,src=wormtamer-state,dst=/var/lib/wormtamer \
+  --mount type=volume,src=wormtamer-reviews,dst=/var/lib/wormtamer-reviews \
   ghcr.io/aminvakil/wormtamer:latest
 ```
 
-Replace the configuration source with its absolute host path. Publishing `8080:8080` accepts webhook traffic on the host's network interfaces. Wormtamer itself serves HTTP, so expose it only on a trusted network or place it behind an operator-managed TLS reverse proxy. A reverse proxy running on the same host may instead publish Wormtamer on loopback.
+Alternatively use `docker compose up -d` with the supplied Compose file and a protected `config.json`. There are no ports, ingress routes, reverse proxy, webhook setup, or HTTP healthcheck. Container/process supervision and structured logs provide operational visibility.
 
-The minimal panel does not authenticate requests or impose panel-specific request and concurrency limits. Configure the reverse proxy to restrict and limit the panel routes as required for the deployment. The webhook endpoint retains its separate application-owned secret verification and ingress limit; see the [panel security boundary](agents/security.md#read-only-web-panel).
+The Linux image includes Node.js, Bash, Git, CA certificates, curl, ripgrep, fd, Python, and util-linux (`flock`). Build locally with `docker build -t wormtamer .` when a Docker daemon is available. CI builds the image and checks production UID separation and service startup/shutdown inside it.
 
-After optional setup succeeds, the entrypoint replaces itself with Wormtamer, so `SIGTERM` reaches the service directly. Stopping the container during setup terminates setup without starting the service. Keep the stop timeout at 20 seconds or longer; the service uses a bounded ten-second graceful-shutdown period.
+Keep both volumes persistent, including the workspace volume. A restart resumes unfinished Pi tasks and conversations; it must not delete the files those tools were using. Never start another writer against the same state or workspace volumes.
 
-## Operate
+## Optional startup setup
 
-Probe liveness from outside the container:
+Mount a trusted operator-maintained `/etc/wormtamer/setup.sh` read-only to install deployment-specific tools. For example:
 
-```sh
-curl --fail --silent --show-error http://127.0.0.1:8080/healthcheck
+```bash
+#!/bin/bash
+set -Eeuo pipefail
+apt-get update
+apt-get install -y --no-install-recommends ansible-core
 ```
 
-A successful response confirms that startup completed and the HTTP server is live. It does not check GitLab, Gemini, or queued jobs.
+The entrypoint executes it as root under a ten-minute deadline. Failure prevents service startup. It runs on every container start, so make it repeatable, do not print secrets, and do not source it from reviewed repositories. Its exported environment is not inherited by review tools.
 
-Open `http://127.0.0.1:8080/` to view the built-in read-only panel. It shows current persisted job counts, review history and findings, terminal feedback processing, runtime memory, and non-secret effective configuration. Review, feedback, and memory history use bounded pagination. The panel reflects local SQLite state and does not probe GitLab, Gemini, repositories, files, containers, or logging services while rendering.
-
-The panel also exposes `/reviews`, `/feedback`, and `/memory`, with review and feedback detail routes; it has no controls or request methods for changing application state or logging. Review summaries and memory lessons may contain private project information.
-
-Use container logs for operational failures:
+## Observe
 
 ```sh
 docker logs wormtamer
+docker exec wormtamer wormtamer --config /etc/wormtamer/config.json status
 ```
 
-Inspect terminal failures and, after correcting their cause, retry them through a short-lived command in the running container:
+`status` opens a read-only harness and does not resume tasks or make external requests. It prints review keys, projects/MRs/heads, persisted workflow status, actual Pi task status/outcome, and bounded failure categories. A Pi-level fault can leave the last application status unchanged; the task outcome is authoritative. It is safe alongside the one writer.
+
+Operational JSON logs show startup, project reconciliation, failures, and review completion. At `debug`, they also show successful project scans. Conversations and tool diagnostics are retained by Pi in the private database rather than copied to stderr.
+
+### Retry a failed review
+
+Correct the reported problem first. Because Pi storage has one writer, stop the service before running the mutating retry command. Run/retry acquire an OS lock beside the database; a conflicting writer exits with status `75` before opening Pi storage. With Compose:
 
 ```sh
-docker exec wormtamer wormtamer -config /etc/wormtamer/config.json jobs list-failed
-docker exec wormtamer wormtamer -config /etc/wormtamer/config.json jobs retry review 17
-docker exec wormtamer wormtamer -config /etc/wormtamer/config.json jobs retry feedback 23
+docker compose stop wormtamer
+docker compose run --rm --no-deps wormtamer \
+  --config /etc/wormtamer/config.json retry <review-key>
+docker compose up -d wormtamer
 ```
 
-`list-failed` writes bounded JSON for at most 100 newest failed jobs and reports whether more exist. A retry succeeds only while that exact job remains failed; it resets the five-attempt budget and makes the job immediately eligible. Correct credentials, authorization, configuration, or other permanent causes before retrying. A review that already has a validated result resumes publication without another Gemini review.
+Retry durably queues work and exits without starting reconciliation or model execution. A stored result resumes publication without another review. Do not run the retry command using `docker exec` against a running writer.
 
-These commands open the same SQLite volume briefly but do not start an HTTP listener, worker, reconciler, or external client. They are safe alongside the one running replica because retry is a conditional transaction; they are not a way to start a second service replica. Their output contains operational identifiers and error categories, not stored error messages, webhook payloads, review results, comments, or memory lessons.
+## Backups
 
-For model diagnostics, set `"log_level": "debug"` and restart the container. Structured stderr events include the complete model system instruction and prompt, each requested tool and its arguments, each admitted bounded tool result, the validated final review response, and the validated memory decision. These logs can contain private merge request data, repository and command output, comments, memory, model output, and secrets unknown to Wormtamer. Restrict container-log access and retention, and restore `"log_level": "info"` after diagnosis. Wormtamer replaces a complete diagnostic value when it contains a configured GitLab or Gemini credential, including a JSON-escaped form. At the default `info` level, this content is not logged.
+Stop the service and back up both volumes together, including SQLite WAL/SHM files if present and unfinished review workspaces. Restore them together while stopped and start only one container. Do not copy only a live SQLite main file, and do not restore a resumable conversation without its workspace.
 
-Restarting the container with the same volume preserves workflow and runtime-memory state. Before workers start, Wormtamer requeues interrupted running review and feedback jobs that have attempts remaining and fails interrupted jobs whose fifth claim was exhausted. A review with a persisted validated result resumes publication without another Gemini review; other interrupted work may repeat. Stop the existing container before starting a replacement so only one replica accesses SQLite.
-
-## Back up and restore
-
-The operator owns backup and restore. For a filesystem-level backup, stop Wormtamer and back up the entire persistent state volume so the database and any WAL state stay together. The disposable review-workspace volume is excluded and may be cleared while Wormtamer is stopped. An online backup must use a SQLite-aware backup mechanism; copying only the live database file is unsafe.
-
-Restore only while Wormtamer is stopped, restore the complete persistent state to root-owned mode-`0700` storage, and then start one container with that volume. Protect backups as sensitive data because stored webhook payloads, review results, and memory lessons may contain private project information.
+Protect backups as private source data: Pi stores conversations and tool results. SQLite and transcript history grow over time; no retention/pruning policy is implemented. Monitor both persistent-state and workspace capacity. The stock SQLite WAL/NORMAL durability boundary is described in [reliability](agents/reliability.md#filesystem-and-lifecycle).

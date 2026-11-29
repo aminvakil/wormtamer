@@ -4,10 +4,14 @@
 .dockerignore
 Dockerfile
 AGENTS.md
-LICENSE
 config*.json
 *.db
 *.db-*
+*.sqlite
+*.sqlite-*
 bin
 docs
-**/*_test.go
+node_modules
+dist
+state
+work

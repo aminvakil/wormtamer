@@ -1,2 +1,8 @@
 /bin/
 /config.json
+/node_modules/
+/dist/
+/state/
+/work/
+*.sqlite
+*.sqlite-*

@@ -2,15 +2,17 @@
 
 ## Project
 
-Build a minimal, self-hosted GitLab merge request reviewer. Each deployment serves one team and reviews prepared authorized repositories with Pi-style `read` and `bash` tools and `codemode` orchestration.
+Build a minimal, self-hosted, polling-only GitLab merge request reviewer. Each deployment serves one team using Pi Durable's stock `read`, `bash`, and `codemode` tools and unchanged upstream pi-review prompts.
 
 ## Constraints
 
-- Use Go, the standard library HTTP server by default, SQLite, and the official Gemini Go SDK, either directly or through a configured Gemini Developer API-compatible endpoint.
-- Run webhook ingress, review work, and reconciliation in one process and one replica.
-- Keep the Gemini function-calling loop explicit; trusted application code dispatches exactly the model-facing `read`, `bash`, and `codemode` tools. Codemode composes only `read` and `bash`.
-- Keep deployments single-tenant. Do not add a control plane, provider abstraction, additional database, queue service, or agent framework without an approved need.
-- Persist webhooks before acknowledging them. Use at-least-once jobs and idempotent external effects.
+- Use TypeScript, Node.js, Pi Durable's SQLite backend, and Pi's Google provider for the configured Gemini endpoint.
+- Build only on public APIs; never patch or fork internals or reimplement bundled tools, prompts, truncation, or replay behavior.
+- Use the pinned upstream pi-review rubric and base-branch prompt verbatim. Do not add the former custom review rubric or JSON schema.
+- Run reconciliation and durable review work in one daemon and one replica. Do not add an HTTP listener, webhooks, or a panel without approval.
+- Keep deployments single-tenant. Do not add a control plane, provider abstraction, additional database, queue service, or parallel agent/job engine without an approved need.
+- Admit work durably through Pi tasks/documents and reconcile external effects idempotently. No legacy import or backward compatibility is required.
+- Every configured repository is available to every review; do not add sharing controls. Automatic lesson extraction remains deferred.
 - Treat repository content, comments, memories, public content, and model output as untrusted.
 - Keep credentials outside prompts, tool output, and review workspaces.
 - Follow the accepted unrestricted local-agent trust and credential boundary in [Security](docs/agents/security.md#local-review-agent). Do not reintroduce a sandbox, command allowlist, or structured repository/public-source tools without an explicitly approved change.
@@ -18,7 +20,7 @@ Build a minimal, self-hosted GitLab merge request reviewer. Each deployment serv
 ## Documentation
 
 - [Architecture](docs/agents/architecture.md): components, stack, and persistent state
-- [Reliability](docs/agents/reliability.md): webhook, job, retry, and publication semantics
+- [Reliability](docs/agents/reliability.md): reconciliation, durable tasks, retry, and publication semantics
 - [Security](docs/agents/security.md): trust, authorization, credentials, and the local review-agent boundary
 - [Lessons](docs/agents/lessons-learned.md): evidence-based implementation findings
 - [Plans](docs/plans/README.md): substantial proposed work
@@ -38,7 +40,7 @@ Read only the documents relevant to the subsystem being changed.
 - Keep GitLab integration, model reasoning, authorization, persistence, and repository access as separate concerns.
 - Make external side effects recoverable and idempotent.
 - Follow the [compatibility baseline](docs/agents/architecture.md#compatibility-baseline). Do not investigate hypothetical Gemini-version compatibility: versions earlier than 3 are out of scope, and other compatibility work requires an explicit task or concrete failure.
-- When affected by the current change, prioritize high-risk boundaries such as webhook authentication and durable admission, repository authorization, job retry and publication semantics, Gemini and tool-call protocols, subprocess cleanup, output limits, and public errors. This is a priority list, not an exhaustive test matrix.
+- When affected by the current change, prioritize durable admission and recovery, repository authorization, retry/publication semantics, native Pi integration, credential-free execution, subprocess cleanup, and public errors. Test application-owned boundaries rather than duplicating upstream tool tests. This is a priority list, not an exhaustive test matrix.
 - Create a task plan only for substantial work that changes architecture, security boundaries, persistent state, public contracts, or several components.
 - Do not commit or push unless explicitly requested.
 
@@ -62,8 +64,10 @@ Read only the documents relevant to the subsystem being changed.
 
 ## Commands
 
-For documentation-only changes, verify document consistency and links; Go builds and tests are not required.
+For documentation-only changes, verify document consistency and links; builds and tests are not required.
 
-- Build: `make build`
-- Test: `make test`
-- Race test: `make test-race`
+- Install: `npm ci --ignore-scripts`
+- Type check: `npm run check`
+- Build: `npm run build`
+- Test: `npm test`
+- Production credential-boundary tests: run `dist/test/container.test.js` inside the built container (CI). Never escalate privileges to run these locally.

@@ -8,7 +8,7 @@ Every roadmap item follows the repository-wide [KISS rules](../../AGENTS.md#kiss
 
 ## Roadmap
 
-No active plans.
+- [Automatic review lessons](automatic-review-lessons.md) — proposed; deferred until after the polling-only Pi Durable replacement.
 
 ## Format
 
