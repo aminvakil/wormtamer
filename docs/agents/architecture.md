@@ -45,7 +45,7 @@ Unfinished review roots, home directories, and command-output files survive serv
 
 The deployment document records its GitLab instance, fresh installation UUID, review-identity index, active-review slot, and last canonical publication per MR. Each revision has a workflow conversation/document and durable review task. Its agent conversation is task-owned, so Pi controls cancellation and recovery of its child work.
 
-The review document holds immutable target identity, grace deadline, workflow status, patch identity, agent workspace/context, result, publication identity, and failure category. Pi also persists conversations, model turns, and tool results. This data is private source-bearing state, not just operational metadata.
+The review document holds immutable target identity, workflow status, patch identity, agent workspace/context, result, publication identity, and failure category. Pi also persists conversations, model turns, and tool results. This data is private source-bearing state, not just operational metadata.
 
 A fresh installation deliberately does not recognize previous installations' publication markers. No import or backward compatibility is provided. Automatic lesson extraction and curated memory are [deferred](../plans/automatic-review-lessons.md); persistent conversations alone do not implement that feature.
 
@@ -60,7 +60,6 @@ Pi Durable is experimental; persisted-state compatibility across releases is not
 The explicit `--config FILE` JSON file rejects unknown fields. Relative paths resolve from its directory. Required values are the database path, review-workspace path, GitLab URL/token, model name/key, and nonempty unique repository list.
 
 - `log_level`: `debug`, `info`, `warn`, or `error`; default `info`. Logs contain operational metadata, not transcripts.
-- `grace_period`: a nonnegative duration with one `ms`, `s`, `m`, or `h` unit; default `1m`; `0s` disables it.
 - `wait_on_ci`: boolean; default `false`.
 - `gemini.thinking_level`: Pi thinking level; default `medium`, validated against the selected model's metadata.
 - `gemini.base_url`: optional endpoint root. When supplied, `/v1` is appended and Pi sends native streaming Gemini requests; otherwise its stock Google endpoint is used.

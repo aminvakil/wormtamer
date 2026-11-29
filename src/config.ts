@@ -6,7 +6,6 @@ export type Config = {
   database_path: string;
   review_workspace_path: string;
   log_level: "debug" | "info" | "warn" | "error";
-  grace_period: string;
   wait_on_ci: boolean;
   gitlab: { base_url: string; personal_access_token: string };
   gemini: { api_key: string; base_url?: string; model: string; thinking_level: ModelThinkingLevel };
@@ -32,19 +31,12 @@ function url(value: unknown, name: string): string {
   }
   return parsed.href.replace(/\/+$/, "");
 }
-export function graceMilliseconds(value: string): number {
-  const match = /^(\d+(?:\.\d+)?)(ms|s|m|h)$/.exec(value);
-  if (!match) throw new Error("Invalid grace_period: use ms, s, m, or h");
-  const ms = Number(match[1]) * ({ ms: 1, s: 1000, m: 60_000, h: 3_600_000 }[match[2]!]!);
-  if (!Number.isSafeInteger(ms)) throw new Error("Invalid grace_period");
-  return ms;
-}
 export function containsPath(parent: string, child: string): boolean {
   const rel = relative(parent, child);
   return rel === "" || (!rel.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) && rel !== ".." && !isAbsolute(rel));
 }
 export function parseConfig(value: unknown, path: string): Config {
-  const c = object(value, ["database_path", "review_workspace_path", "log_level", "grace_period", "wait_on_ci", "gitlab", "gemini", "authorized_repositories"], "configuration");
+  const c = object(value, ["database_path", "review_workspace_path", "log_level", "wait_on_ci", "gitlab", "gemini", "authorized_repositories"], "configuration");
   const gitlab = object(c.gitlab, ["base_url", "personal_access_token"], "gitlab");
   const gemini = object(c.gemini, ["api_key", "base_url", "model", "thinking_level"], "gemini");
   const repos = c.authorized_repositories;
@@ -56,8 +48,6 @@ export function parseConfig(value: unknown, path: string): Config {
   const thinking = gemini.thinking_level === undefined ? "medium" : gemini.thinking_level;
   if (!["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(thinking as string)) throw new Error("Invalid gemini.thinking_level");
   if (c.wait_on_ci !== undefined && typeof c.wait_on_ci !== "boolean") throw new Error("Invalid wait_on_ci");
-  const grace = c.grace_period === undefined ? "1m" : required(c.grace_period, "grace_period");
-  graceMilliseconds(grace);
   const database = resolve(dirname(path), required(c.database_path, "database_path"));
   const workspace = resolve(dirname(path), required(c.review_workspace_path, "review_workspace_path"));
   if (containsPath(dirname(database), workspace) || containsPath(workspace, database) || containsPath(workspace, resolve(path))) {
@@ -65,7 +55,7 @@ export function parseConfig(value: unknown, path: string): Config {
   }
   return {
     database_path: database, review_workspace_path: workspace, log_level: level as Config["log_level"],
-    grace_period: grace, wait_on_ci: c.wait_on_ci === true,
+    wait_on_ci: c.wait_on_ci === true,
     gitlab: { base_url: url(gitlab.base_url, "gitlab.base_url"), personal_access_token: required(gitlab.personal_access_token, "gitlab.personal_access_token") },
     gemini: {
       api_key: required(gemini.api_key, "gemini.api_key"), model: required(gemini.model, "gemini.model"),

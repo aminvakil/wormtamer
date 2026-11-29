@@ -6,7 +6,7 @@ import {
   type RunningTask, type TaskRuntime,
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
-import { graceMilliseconds, type Config } from "./config.js";
+import type { Config } from "./config.js";
 import { GitLabError, type GitLab, type Project, type MergeRequest } from "./gitlab.js";
 import { WorkspaceError, type Workspace } from "./workspace.js";
 import { ReviewError, rejectSecrets, validateReview } from "./safety.js";
@@ -125,10 +125,6 @@ export function createWorkflow(deps: WorkflowDependencies) {
     name: "wormtamer.review", version: 1, initial: () => ({ phase: "gate", attempt: 0 }),
     phases: {
       gate: guarded(async (task, runtime, context, job) => {
-        if (runtime.now() < job.notBefore) {
-          await runtime.sleepUntil(job.notBefore, task.state.checkpoint, context);
-          return;
-        }
         const { project, mr } = await current(job, runtime.signal);
         if (await pauseDraft(task, runtime, context, mr)) return;
         const found = await gitlab.findNote(project, mr, await marker(job, runtime, context), runtime.signal);
@@ -309,8 +305,7 @@ export function createWorkflow(deps: WorkflowDependencies) {
           if (deployment.jobs[key]) return;
           const conversation = await tx.createConversation({ ownership: { kind: "ownerless" } });
           const job = await tx.doc(Review, conversation.id);
-          Object.assign(job, { key, projectPath: path, projectId: project.id, iid: mr.iid, head: mr.head,
-            notBefore: Date.now() + graceMilliseconds(config.grace_period) });
+          Object.assign(job, { key, projectPath: path, projectId: project.id, iid: mr.iid, head: mr.head });
           job.taskId = await tx.createTask(task, null, { conversationId: conversation.id, ownership: { kind: "conversation" } });
           deployment.jobs[key] = conversation.id;
         }, context);

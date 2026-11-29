@@ -6,9 +6,9 @@ The daemon scans every configured project at startup and five minutes after each
 
 Only open, non-draft MRs are admitted. GitLab project paths are resolved exactly; a rename requires a configuration update. Each project scan reads up to ten pages of 100 open MRs and fails rather than claiming a complete scan beyond that bound. A project failure does not erase earlier admissions or prevent scanning other projects, except application-wide rate limiting stops the cycle.
 
-## Grace period and CI
+## Review eligibility and CI
 
-The grace deadline is measured from local admission, once per new head. It survives restart and duplicate scans. Fresh GitLab validation discards a closed or changed-head MR before preparation and again before generation/publication. A temporarily draft MR waits without occupying the review slot; returning to ready at the same SHA resumes its existing task. Already-running model work is not interrupted merely because a later scan observes a new head.
+Fresh GitLab validation discards a closed or changed-head MR before preparation and again before generation/publication. A temporarily draft MR waits without occupying the review slot; returning to ready at the same SHA resumes its existing task. Already-running model work is not interrupted merely because a later scan observes a new head.
 
 When `wait_on_ci` is enabled, only a successful pipeline associated with the current MR head, or an explicit absence of a selected pipeline, allows new model work. Non-success statuses wait and are checked again after one minute using durable sleeps. API failures and malformed metadata are not interpreted as no pipeline. Generated merged-results commits require GitLab's GraphQL current-diff-head association; matching a target-branch pipeline is insufficient.
 
