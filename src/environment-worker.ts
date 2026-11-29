@@ -77,7 +77,7 @@ function shutdown(): Promise<void> {
     await Promise.allSettled([...handles.values()].map((handle) => handle.close(BACKGROUND_CONTEXT)));
     handles.clear();
     await env.cleanup(BACKGROUND_CONTEXT);
-    if (process.connected) process.disconnect();
+    if (process.connected) process.disconnect?.();
   })();
 }
 
