@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Context } from "@earendil-works/chord/context";
 import {
   AssistantEntry, configure, defineTask, SubmissionSettled,
-  type AgentChange, type ConversationId, type Harness, type PhaseHandler,
+  type AgentChange, type Harness, type PhaseHandler,
   type RunningTask, type TaskRuntime,
 } from "@earendil-works/pi-durable";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
@@ -15,7 +15,7 @@ import { Deployment, Review, Repositories, type Job, type ReviewStatus } from ".
 
 export type Log = (level: "debug" | "info" | "warn" | "error", event: string, fields?: Record<string, string | number>) => void;
 type Phase = "gate" | "prepare" | "generate" | "answer" | "publish" | "finish";
-type Checkpoint = { phase: Phase; attempt: number; patchWaited?: boolean; deadline?: number; outcome?: ReviewStatus };
+type Checkpoint = { phase: Phase; attempt: number; patchWaited?: boolean; outcome?: ReviewStatus };
 type Runtime = TaskRuntime<null, Checkpoint, null, object>;
 type Running = RunningTask<null, Checkpoint, null>;
 export type WorkflowDependencies = {
@@ -167,7 +167,6 @@ export function createWorkflow(deps: WorkflowDependencies) {
           const canonical = canonicalId ? await tx.doc(Review, canonicalId) : undefined;
           record.patchId = patchId;
           if (patchId && canonical?.status === "completed" && canonical.body !== null && canonical.patchId === patchId) {
-            record.canonical = canonicalId!;
             return { status: "running", checkpoint: { phase: "finish", attempt: 0, outcome: "equivalent" } };
           }
           if (deployment.active && deployment.active !== runtime.conversationId) {
@@ -191,7 +190,6 @@ export function createWorkflow(deps: WorkflowDependencies) {
         await runtime.commit(async (tx) => {
           const record = await tx.doc(Review, runtime.conversationId);
           record.cwd = prepared.cwd; record.mergeBase = prepared.mergeBase; record.targetBranch = mr.targetBranch;
-          record.repositories = prepared.repositories.map((repo) => ({ ...repo }));
           const child = await tx.createConversation({ ownership: { kind: "task", taskId: runtime.taskId } });
           await configure(tx, child.id, { ...deps.agent, cwd: prepared.cwd });
           (await tx.doc(Repositories, child.id)).repositories = prepared.repositories.map((repo) => ({ ...repo }));
@@ -212,7 +210,7 @@ export function createWorkflow(deps: WorkflowDependencies) {
           await child.admit(tx, { type: "input", requestId: "review", content: prompt,
             notify: { taskId: runtime.taskId, key: "answer" } });
           return { status: "sleeping", until: deadline, signals: [SubmissionSettled.key("answer")],
-            checkpoint: { phase: "answer", attempt: 0, deadline } };
+            checkpoint: { phase: "answer", attempt: 0 } };
         }, context);
       }),
       answer: guarded(async (_task, runtime, context, job) => {

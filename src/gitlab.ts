@@ -11,7 +11,6 @@ export interface MergeRequest {
   iid: number;
   head: string;
   targetBranch: string;
-  title: string;
   state: string;
   draft: boolean;
 }
@@ -94,7 +93,7 @@ function parseMR(value: unknown, project: Project, detail: boolean): MergeReques
   if (detail && raw.sha !== undefined && sha(raw.sha) !== head) malformed();
   return {
     projectId: project.id, iid: id(raw.iid), head,
-    targetBranch: string(raw.target_branch), title: string(raw.title), state,
+    targetBranch: string(raw.target_branch), state,
     draft: raw.draft || raw.work_in_progress === true,
   };
 }

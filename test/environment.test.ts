@@ -54,8 +54,8 @@ function toolApi(env: ExecutionEnv) {
 
 async function execText(env: ExecutionEnv, command: string | string[]) {
   let text = "";
-  const result = getOrThrow(await env.exec(command, { onOutput: (chunk) => { text += chunk; } }, context));
-  return { ...result, text };
+  getOrThrow(await env.exec(command, { onOutput: (chunk) => { text += chunk; } }, context));
+  return { text };
 }
 
 function deferred<T>() {

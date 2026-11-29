@@ -22,7 +22,6 @@ Build a minimal, self-hosted, polling-only GitLab merge request reviewer. Each d
 - [Architecture](docs/agents/architecture.md): components, stack, and persistent state
 - [Reliability](docs/agents/reliability.md): reconciliation, durable tasks, retry, and publication semantics
 - [Security](docs/agents/security.md): trust, authorization, credentials, and the local review-agent boundary
-- [Lessons](docs/agents/lessons-learned.md): evidence-based implementation findings
 - [Plans](docs/plans/README.md): substantial proposed work
 
 Read only the documents relevant to the subsystem being changed.
@@ -60,7 +59,6 @@ Read only the documents relevant to the subsystem being changed.
 - Document current constraints and non-obvious rationale, not work history or routine checks.
 - Do not preserve `git diff`, formatting, link-check, or test-pass reports in plans or design documents.
 - Avoid speculative implementation detail; record deferred choices in the task that resolves them.
-- Add lessons only after a concrete bug, test, incident, or verified behavior. Move permanent rules to the relevant focused document.
 
 ## Commands
 

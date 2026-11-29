@@ -9,12 +9,12 @@ const head = "a".repeat(40);
 const generated = "b".repeat(40);
 const project: Project = { id: 42, path: "group/project", defaultBranch: "main" };
 const mr: MergeRequest = {
-  projectId: 42, iid: 7, head, targetBranch: "main", title: "Review this", state: "opened", draft: false,
+  projectId: 42, iid: 7, head, targetBranch: "main", state: "opened", draft: false,
 };
 const rawProject = { id: 42, path_with_namespace: project.path, default_branch: "main" };
 const rawMR = {
   id: 8, project_id: 42, iid: 7, sha: head, diff_refs: { head_sha: head },
-  target_branch: "main", title: mr.title, state: "opened", draft: false,
+  target_branch: "main", title: "Review this", state: "opened", draft: false,
 };
 const mrPath = "/gitlab/api/v4/projects/42/merge_requests/7";
 const marker = "<!-- wormtamer:revision=exact-new-marker -->";

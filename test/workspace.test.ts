@@ -71,7 +71,7 @@ async function fixture(t: TestContext) {
   git(relatedRemote, "update-server-info");
   const project: Project = { id: 42, path: "group/current", defaultBranch: "main" };
   const related: Project = { id: 9, path: "group/related", defaultBranch: "develop" };
-  const mr: MergeRequest = { projectId: 42, iid: 7, head, targetBranch: "release/stable", title: "MR", state: "opened", draft: false };
+  const mr: MergeRequest = { projectId: 42, iid: 7, head, targetBranch: "release/stable", state: "opened", draft: false };
   return { directory, root, repositories, outside, base, target, relatedHead, project, mr, projects: [related, project] };
 }
 
@@ -325,14 +325,19 @@ test("cleanup declares the production boundary and never falls back to service-s
 });
 
 test("remove is confined to a validated key and unlinks static non-directory entries", async t => {
-  const f = await fixture(t);
-  const manager = workspace(f.root, "https://gitlab.example");
+  const directory = await mkdtemp(join(tmpdir(), "wormtamer-remove-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const root = join(directory, "work");
+  await mkdir(root);
+  const outside = join(directory, "outside");
+  await writeFile(outside, "outside workspace\n");
+  const manager = workspace(root, "https://gitlab.example");
   await assert.rejects(manager.remove("../outside"), failure("repository_preparation_invalid", false));
-  await symlink(f.directory, join(f.root, key));
+  await symlink(directory, join(root, key));
   await manager.remove(key);
-  assert.equal(await readFile(f.outside, "utf8"), "outside workspace\n");
-  await assert.rejects(lstat(join(f.root, key)), { code: "ENOENT" });
-  await writeFile(join(f.root, key), "not a directory");
+  assert.equal(await readFile(outside, "utf8"), "outside workspace\n");
+  await assert.rejects(lstat(join(root, key)), { code: "ENOENT" });
+  await writeFile(join(root, key), "not a directory");
   await manager.remove(key);
-  await assert.rejects(lstat(join(f.root, key)), { code: "ENOENT" });
+  await assert.rejects(lstat(join(root, key)), { code: "ENOENT" });
 });

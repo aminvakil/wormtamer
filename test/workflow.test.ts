@@ -37,7 +37,7 @@ async function fixture(t: TestContext, waitOnCI = false) {
   }, join(root, "config.json"));
   await mkdir(join(root, "state"));
   const projects = [{ id: 1, path: "team/app", defaultBranch: "main" }, { id: 2, path: "team/related", defaultBranch: "main" }];
-  const mrs: MergeRequest[] = [{ projectId: 1, iid: 1, head, targetBranch: "main", title: "Change", state: "opened", draft: false }];
+  const mrs: MergeRequest[] = [{ projectId: 1, iid: 1, head, targetBranch: "main", state: "opened", draft: false }];
   const ready = new Set<number>();
   const notes = new Map<string, { id: number; body: string }>();
   let posts = 0;
