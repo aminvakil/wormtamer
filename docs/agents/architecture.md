@@ -25,13 +25,13 @@ Use only public upstream APIs. Do not patch, fork, or alter Pi Durable internals
 
 ## Review agent and prompts
 
-The model receives exactly the stock `read`, `bash`, and `codemode` tools. Codemode uses its public `models: false` option so scripts compose only the selected filesystem/shell tools. No GitLab publication tool or application administration tool is exposed.
+During investigation, the model receives exactly the stock `read`, `bash`, and `codemode` tools. Codemode uses its public `models: false` option so scripts compose only the selected filesystem/shell tools. No GitLab publication tool or application administration tool is exposed. Timeout finalization disables tools through Pi's public agent configuration.
 
-The [vendored pi-review prompts](../../vendor/pi-review/README.md) are exact literal values from a pinned upstream commit. The application substitutes the target branch and prepared merge-base SHA into the base-branch prompt and preserves upstream composition text. It does not add a review rubric, JSON schema, structured findings renderer, or tools-disabled wrap-up prompt.
+The [vendored pi-review prompts](../../vendor/pi-review/README.md) are exact literal values from a pinned upstream commit. The application substitutes the target branch and prepared merge-base SHA into the base-branch prompt and preserves upstream composition text. It does not add a review rubric, JSON schema, or structured findings renderer. The only follow-up prompt is for [timeout wrap-up](reliability.md#timeout-wrap-up): it requests supported findings from existing evidence, coverage limitations, and no approval verdict, without a model-facing time budget.
 
 The review prompt optionally includes the current repository's `REVIEW_GUIDELINES.md` when its root contains a `.pi` directory, using pi-review's suffix. It is read through the credential-free execution environment. The application does not load interactive Pi extensions or repository-local Pi system prompts. Separate context sections supply the working directory and repository paths/revisions, without modifying review or tool instructions.
 
-The final answer is pi-review Markdown, including its verdict and non-blocking human callouts. The application accepts a completed textual answer, checks size and configured-secret exclusion, and adds only the reviewed head and a publication marker. Markdown formatting is preserved.
+Normal final answers are pi-review Markdown, including the verdict and non-blocking human callouts. Timeout wrap-ups retain the finding and callout format but replace the correctness verdict with an incomplete-review statement. The application accepts only a completed textual answer, checks size and configured-secret exclusion, and adds the reviewed head and a publication marker. Partial reviews also receive an application-generated incomplete-review notice; model Markdown is otherwise preserved.
 
 ## Repositories
 
@@ -45,13 +45,13 @@ Unfinished review roots, home directories, and command-output files survive serv
 
 The deployment document records its GitLab instance, fresh installation UUID, review-identity index, active-review slot, and last canonical publication per MR. Each revision has a workflow conversation/document and durable review task. Its agent conversation is task-owned, so Pi controls cancellation and recovery of its child work.
 
-The review document holds immutable target identity, workflow status, patch identity, agent workspace/context, result, publication identity, and failure category. Pi also persists conversations, model turns, and tool results. This data is private source-bearing state, not just operational metadata.
+The review document holds immutable target identity, workflow status, patch identity, agent workspace/context, result, publication identity, and failure category. Its optional `incomplete` flag identifies timeout finalization and its retained result; absence denotes a normal review. Pi also persists conversations, model turns, and tool results. This data is private source-bearing state, not just operational metadata.
 
 A fresh installation deliberately does not recognize previous installations' publication markers. No import or backward compatibility is provided. Automatic lesson extraction and curated memory are [deferred](../plans/automatic-review-lessons.md); persistent conversations alone do not implement that feature.
 
 ## Dashboard
 
-The optional dashboard reads review documents and Pi task records through the running harness's public APIs. It adds no persistence or GitLab requests. Queue/history views show one row per MR revision, with filters, counts, task state, available task timestamps, bounded failure categories, and links to GitLab MRs and published comments. Browser refreshes poll every ten seconds; queue display order is not a scheduling guarantee.
+The optional dashboard reads review documents and Pi task records through the running harness's public APIs. It adds no persistence or GitLab requests. Queue/history views show one row per MR revision, with filters, counts, task state, available task timestamps, bounded failure categories, and links to GitLab MRs and published comments. Browser refreshes poll every ten seconds; queue display order is not a scheduling guarantee. `wrapping_up` counts as active work; published `incomplete` reviews appear in history with their own count and filter, not as completed reviews.
 
 A failed, faulted, aborted, or orphaned Pi outcome overrides the last workflow status for display and counts. The last workflow state remains visible when it differs. Raw task diagnostics, review bodies, transcripts, workspace paths, and credentials are not served. The HTTP surface is GET/HEAD-only: the page, its static assets, and `/api/status`. Retry remains an offline CLI action.
 

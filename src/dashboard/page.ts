@@ -22,6 +22,7 @@ export const html = `<!doctype html>
       <div><p><span class="dot gray"></span>Queued</p><strong id="count-queued">—</strong></div>
       <div><p><span class="dot amber"></span>Waiting for CI</p><strong id="count-ci">—</strong></div>
       <div><p><span class="dot green"></span>Completed</p><strong id="count-completed">—</strong></div>
+      <div><p><span class="dot amber"></span>Incomplete</p><strong id="count-incomplete">—</strong></div>
       <div><p><span class="dot red"></span>Failed</p><strong id="count-failed">—</strong></div>
     </section>
     <section class="activity" aria-label="Reviews">
@@ -78,7 +79,7 @@ h1 { font-size: 30px; letter-spacing: -.9px; font-weight: 650; margin: 8px 0; }
 .muted { color: #606d78; line-height: 1.5; }
 .refresh { display: flex; align-items: center; gap: 14px; flex-shrink: 0; }
 #connection { font-size: 12px; color: #606d78; }
-.summary { display: grid; grid-template-columns: repeat(5, 1fr); border: 1px solid #dce2e6; border-radius: 8px; background: #fff; margin-bottom: 28px; }
+.summary { display: grid; grid-template-columns: repeat(6, 1fr); border: 1px solid #dce2e6; border-radius: 8px; background: #fff; margin-bottom: 28px; }
 .summary > div { padding: 19px 22px; }
 .summary > div + div { border-left: 1px solid #e5e8eb; }
 .summary p { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #55616b; }
@@ -109,8 +110,8 @@ td:first-child { min-width: 230px; max-width: 380px; }
 .secondary { color: #63717c; font-size: 11px; margin-top: 5px; line-height: 1.5; overflow-wrap: anywhere; }
 code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; color: #53616e; white-space: nowrap; }
 .badge { display: inline-flex; align-items: center; gap: 6px; border-radius: 4px; padding: 4px 7px; font-size: 11px; font-weight: 550; white-space: nowrap; background: #eef1f4; color: #52616e; }
-.badge.reviewing, .badge.publishing { background: #eaf2fc; color: #285d99; }
-.badge.waiting_ci { background: #fff3da; color: #805805; }
+.badge.reviewing, .badge.wrapping_up, .badge.publishing { background: #eaf2fc; color: #285d99; }
+.badge.waiting_ci, .badge.incomplete { background: #fff3da; color: #805805; }
 .badge.completed, .badge.equivalent { background: #e9f5ef; color: #246248; }
 .badge.failed { background: #fceeee; color: #a33c3c; }
 .badge.obsolete { background: #f0f1f2; color: #646b72; }
@@ -140,7 +141,6 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
   .summary > div + div { border-left: 0; }
   .summary > div:nth-child(even) { border-left: 1px solid #e5e8eb; }
   .summary > div:nth-child(n+3) { border-top: 1px solid #e5e8eb; }
-  .summary > div:last-child { grid-column: 1 / -1; }
   .summary strong { font-size: 26px; margin-top: 6px; }
   .view-bar { padding-inline: 14px; }
   .views { gap: 16px; }

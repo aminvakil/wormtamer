@@ -10,11 +10,11 @@ import type { Config } from "./config.js";
 import { GitLabError, type GitLab, type Project, type MergeRequest } from "./gitlab.js";
 import { WorkspaceError, type Workspace } from "./workspace.js";
 import { ReviewError, rejectSecrets, validateReview } from "./safety.js";
-import { projectGuidelines, reviewPrompt } from "./prompts.js";
+import { projectGuidelines, reviewPrompt, wrapUpPrompt } from "./prompts.js";
 import { Deployment, Review, Repositories, type Job, type ReviewStatus } from "./state.js";
 
 export type Log = (level: "debug" | "info" | "warn" | "error", event: string, fields?: Record<string, string | number>) => void;
-type Phase = "gate" | "prepare" | "generate" | "answer" | "publish" | "finish";
+type Phase = "gate" | "prepare" | "generate" | "answer" | "wrap_up" | "wrap_up_answer" | "publish" | "finish";
 type Checkpoint = { phase: Phase; attempt: number; patchWaited?: boolean; outcome?: ReviewStatus };
 type Runtime = TaskRuntime<null, Checkpoint, null, object>;
 type Running = RunningTask<null, Checkpoint, null>;
@@ -30,7 +30,7 @@ const mrKey = (job: Job) => `${job.projectId}/${job.iid}`;
 
 export function createWorkflow(deps: WorkflowDependencies) {
   const { config, gitlab, workspace, environments, log } = deps;
-  const timing = { ci: 60_000, slot: 5_000, retry: 5_000, review: 10 * 60_000 };
+  const timing = { ci: 60_000, slot: 5_000, retry: 5_000, review: 10 * 60_000, wrapUp: 2 * 60_000 };
   const secrets = [config.gitlab.personal_access_token, config.gemini.api_key];
   const jobOf = async (runtime: Runtime, context: Context) => {
     const job = await runtime.snapshot(Review, runtime.conversationId, context);
@@ -47,7 +47,10 @@ export function createWorkflow(deps: WorkflowDependencies) {
   }
   async function marker(job: Job, runtime: Runtime, context: Context) {
     const deployment = await runtime.snapshot(Deployment, context);
-    return `<!-- wormtamer:${deployment!.installation}:${job.key} -->`;
+    // A fresh retry may publish another partial result, but publication recovery
+    // must keep the marker of the conversation that produced the retained body.
+    const partial = job.incomplete ? `:incomplete:${job.modelConversation}` : "";
+    return `<!-- wormtamer:${deployment!.installation}:${job.key}${partial} -->`;
   }
   async function finish(runtime: Runtime, outcome: ReviewStatus, context: Context) {
     await runtime.commit(() => ({ status: "running", checkpoint: { phase: "finish", attempt: 0, outcome } }), context);
@@ -79,6 +82,27 @@ export function createWorkflow(deps: WorkflowDependencies) {
       acquired = true;
     }, context);
     return acquired;
+  }
+  async function saveAnswer(runtime: Runtime, context: Context, key: "answer" | "wrap_up_answer"): Promise<boolean> {
+    const signal = await runtime.readSignal(SubmissionSettled, key, context);
+    if (signal?.kind !== "value") return false;
+    const settled = signal.value;
+    if (settled.status !== "done" || settled.type !== "input") {
+      throw new ReviewError(key === "answer" ? "model_run_failed" : "review_wrap_up_failed");
+    }
+    await runtime.commit(async (tx) => {
+      const answer = await tx.entry(AssistantEntry, settled.answer);
+      const message = answer?.model?.[0];
+      if (message?.role !== "assistant" || message.stopReason !== "stop" || message.content.some((part) => part.type === "toolCall")) throw new ReviewError("incomplete_review");
+      const text = message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
+      const record = await tx.doc(Review, runtime.conversationId);
+      record.body = validateReview(text, secrets);
+      record.status = "publishing";
+      const deployment = await tx.doc(Deployment);
+      if (deployment.active === runtime.conversationId) deployment.active = null;
+      return { status: "running", checkpoint: { phase: "publish", attempt: 0 } };
+    }, context);
+    return true;
   }
   function guarded(body: (task: Running, runtime: Runtime, context: Context, job: Job) => Promise<void>): PhaseHandler<null, Checkpoint, Checkpoint, null, object> {
     return async (task, runtime, context) => {
@@ -130,7 +154,7 @@ export function createWorkflow(deps: WorkflowDependencies) {
         const found = await gitlab.findNote(project, mr, await marker(job, runtime, context), runtime.signal);
         if (found !== null) {
           await runtime.commit(async (tx) => { (await tx.doc(Review, runtime.conversationId)).noteId = found; }, context);
-          await finish(runtime, "completed", context);
+          await finish(runtime, job.incomplete ? "incomplete" : "completed", context);
           return;
         }
         if (job.body !== null) {
@@ -160,7 +184,7 @@ export function createWorkflow(deps: WorkflowDependencies) {
           const canonicalId = deployment.published[mrKey(job)];
           const canonical = canonicalId ? await tx.doc(Review, canonicalId) : undefined;
           record.patchId = patchId;
-          if (patchId && canonical?.status === "completed" && canonical.body !== null && canonical.patchId === patchId) {
+          if (patchId && canonical?.status === "completed" && !canonical.incomplete && canonical.body !== null && canonical.patchId === patchId) {
             return { status: "running", checkpoint: { phase: "finish", attempt: 0, outcome: "equivalent" } };
           }
           if (deployment.active && deployment.active !== runtime.conversationId) {
@@ -198,54 +222,63 @@ export function createWorkflow(deps: WorkflowDependencies) {
         const guidelines = await projectGuidelines(environments.env(job.cwd!), context);
         const prompt = reviewPrompt(job.targetBranch!, job.mergeBase!, guidelines);
         rejectSecrets(prompt, secrets);
-        const deadline = await runtime.memo("deadline", runtime.now() + timing.review, context);
-        // Admission and the parent's wait checkpoint must survive together.
+        // Admission, deadline, and the parent's wait checkpoint survive together.
         await runtime.commit(async (tx) => {
           await child.admit(tx, { type: "input", requestId: "review", content: prompt,
             notify: { taskId: runtime.taskId, key: "answer" } });
-          return { status: "sleeping", until: deadline, signals: [SubmissionSettled.key("answer")],
+          return { status: "sleeping", until: runtime.now() + timing.review, signals: [SubmissionSettled.key("answer")],
             checkpoint: { phase: "answer", attempt: 0 } };
         }, context);
       }),
-      answer: guarded(async (_task, runtime, context, job) => {
-        const signal = await runtime.readSignal(SubmissionSettled, "answer", context);
-        if (signal?.kind !== "value") {
-          const child = await runtime.conversation(job.modelConversation!, context);
-          await child!.abort(context);
-          throw new ReviewError("review_deadline_exceeded");
-        }
-        const settled = signal.value;
-        if (settled.status !== "done" || settled.type !== "input") throw new ReviewError("model_run_failed");
+      answer: guarded(async (_task, runtime, context) => {
+        if (await saveAnswer(runtime, context, "answer")) return;
         await runtime.commit(async (tx) => {
-          const answer = await tx.entry(AssistantEntry, settled.answer);
-          const message = answer?.model?.[0];
-          if (message?.role !== "assistant" || message.stopReason !== "stop" || message.content.some((part) => part.type === "toolCall")) throw new ReviewError("incomplete_review");
-          const text = message.content.filter((part) => part.type === "text").map((part) => part.text).join("\n");
           const record = await tx.doc(Review, runtime.conversationId);
-          record.body = validateReview(text, secrets);
-          record.status = "publishing";
-          const deployment = await tx.doc(Deployment);
-          if (deployment.active === runtime.conversationId) deployment.active = null;
-          return { status: "running", checkpoint: { phase: "publish", attempt: 0 } };
+          record.incomplete = true;
+          record.status = "wrapping_up";
+          return { status: "running", checkpoint: { phase: "wrap_up", attempt: 0 } };
         }, context);
+      }),
+      wrap_up: guarded(async (_task, runtime, context, job) => {
+        const child = (await runtime.conversation(job.modelConversation!, context))!;
+        await child.abort(context, { background: true });
+        rejectSecrets(wrapUpPrompt, secrets);
+        // Abort happens only before this atomic admission/checkpoint. Recovery of
+        // an admitted wrap-up goes straight to its wait, never back to abort.
+        await runtime.commit(async (tx) => {
+          await configure(tx, child.id, { tools: [], maxTurns: 1 });
+          await child.admit(tx, { type: "input", requestId: "wrap_up", content: wrapUpPrompt,
+            notify: { taskId: runtime.taskId, key: "wrap_up_answer" } });
+          return { status: "sleeping", until: runtime.now() + timing.wrapUp, signals: [SubmissionSettled.key("wrap_up_answer")],
+            checkpoint: { phase: "wrap_up_answer", attempt: 0 } };
+        }, context);
+      }),
+      wrap_up_answer: guarded(async (_task, runtime, context, job) => {
+        if (await saveAnswer(runtime, context, "wrap_up_answer")) return;
+        const child = (await runtime.conversation(job.modelConversation!, context))!;
+        await child.abort(context, { background: true });
+        throw new ReviewError("review_wrap_up_deadline_exceeded");
       }),
       publish: guarded(async (task, runtime, context, job) => {
         const { project, mr } = await current(job, runtime.signal);
         if (await pauseDraft(task, runtime, context, mr)) return;
         const mark = await marker(job, runtime, context);
         const existing = await gitlab.findNote(project, mr, mark, runtime.signal);
-        const body = `Review of \`${job.head}\`\n\n${validateReview(job.body!, secrets)}\n\n${mark}`;
+        const notice = job.incomplete
+          ? "> **Incomplete review:** The investigation reached its 10-minute limit. This review covers only the evidence gathered before it stopped and is not an approval of the changes. Other issues may remain.\n\n"
+          : "";
+        const body = `${notice}Review of \`${job.head}\`\n\n${validateReview(job.body!, secrets)}\n\n${mark}`;
         const noteId = existing ?? await gitlab.publishNote(project, mr, body, runtime.signal);
         await runtime.commit(async (tx) => {
           (await tx.doc(Review, runtime.conversationId)).noteId = noteId;
-          return { status: "running", checkpoint: { phase: "finish", attempt: 0, outcome: "completed" } };
+          return { status: "running", checkpoint: { phase: "finish", attempt: 0, outcome: job.incomplete ? "incomplete" : "completed" } };
         }, context);
       }),
       finish: guarded(async (task, runtime, context, job) => {
         const outcome = task.state.checkpoint.outcome!;
         if (job.modelConversation) {
           const child = await runtime.conversation(job.modelConversation, context);
-          if (outcome === "failed" || outcome === "obsolete") await child!.abort(context);
+          if (job.incomplete || outcome === "failed" || outcome === "obsolete") await child!.abort(context, { background: !!job.incomplete });
           else await child!.waitForIdle(context);
         }
         if (job.cwd) await environments.release(job.cwd);
@@ -255,7 +288,7 @@ export function createWorkflow(deps: WorkflowDependencies) {
           const record = await tx.doc(Review, runtime.conversationId);
           record.status = outcome;
           if (deployment.active === runtime.conversationId) deployment.active = null;
-          if (outcome === "completed" && record.body !== null && record.noteId !== null) deployment.published[mrKey(job)] = runtime.conversationId;
+          if (outcome === "completed" && !record.incomplete && record.body !== null && record.noteId !== null) deployment.published[mrKey(job)] = runtime.conversationId;
           return { status: "terminal", outcome: outcome === "failed" ? { status: "failed", error: { message: record.error ?? "review_failed" } } : { status: "completed", result: null } };
         }, context);
         log(outcome === "failed" ? "error" : "info", "review_finished", { key: job.key, outcome });
@@ -321,7 +354,11 @@ export function createWorkflow(deps: WorkflowDependencies) {
       const job = await tx.doc(Review, conversationId);
       const previous = job.taskId ? await tx.task(job.taskId) : undefined;
       if (previous?.state.status !== "terminal") throw new Error("Review is not terminal");
-      if (job.status !== "failed" && previous.state.outcome.status === "completed") throw new Error("Review has not failed");
+      if (job.status !== "failed" && job.status !== "incomplete" && previous.state.outcome.status === "completed") throw new Error("Review is neither failed nor incomplete");
+      if (job.status === "incomplete") {
+        job.body = null; job.noteId = null;
+      }
+      if (job.body === null) delete job.incomplete;
       job.error = null; job.status = "queued";
       job.taskId = await tx.createTask(task, null, { conversationId, ownership: { kind: "conversation" } });
     }, context);

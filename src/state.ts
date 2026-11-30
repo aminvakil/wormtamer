@@ -13,12 +13,13 @@ export const Deployment = defineDoc<{
   checkpointWhen: () => true,
 });
 
-export type ReviewStatus = "queued" | "waiting_ci" | "reviewing" | "publishing" | "completed" | "equivalent" | "obsolete" | "failed";
+export type ReviewStatus = "queued" | "waiting_ci" | "reviewing" | "wrapping_up" | "publishing" | "completed" | "incomplete" | "equivalent" | "obsolete" | "failed";
 export type RepositoryContext = { path: string; cwd: string; head: string };
 export type Job = {
   key: string; projectPath: string; projectId: number; iid: number; head: string;
   taskId: TaskId<null> | null; status: ReviewStatus; error: string | null;
   patchId: string | null; body: string | null; noteId: number | null;
+  incomplete?: boolean;
   modelConversation: ConversationId | null; cwd: string | null; mergeBase: string | null; targetBranch: string | null;
 };
 export const Review = defineDoc<Job>({

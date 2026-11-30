@@ -11,10 +11,10 @@ const error = element<HTMLParagraphElement>("error");
 const connection = element<HTMLParagraphElement>("connection");
 const viewButtons = document.querySelectorAll<HTMLButtonElement>("[data-view]");
 const labels: Record<DashboardReview["status"], string> = {
-  queued: "Queued", waiting_ci: "Waiting for CI", reviewing: "Reviewing", publishing: "Publishing",
-  completed: "Completed", equivalent: "Equivalent patch", obsolete: "Obsolete", failed: "Failed",
+  queued: "Queued", waiting_ci: "Waiting for CI", reviewing: "Reviewing", wrapping_up: "Wrapping up", publishing: "Publishing",
+  completed: "Completed", incomplete: "Incomplete", equivalent: "Equivalent patch", obsolete: "Obsolete", failed: "Failed",
 };
-const terminal = new Set(["completed", "equivalent", "obsolete", "failed"]);
+const terminal = new Set(["completed", "incomplete", "equivalent", "obsolete", "failed"]);
 const dateFormat = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 let data: DashboardData | undefined;
 let view = "queue";
@@ -79,10 +79,11 @@ function render() {
   if (!data) return;
   const all = data.reviews;
   const count = (statuses: string[]) => all.filter((review) => statuses.includes(review.status)).length;
-  element("count-active").textContent = String(count(["reviewing", "publishing"]));
+  element("count-active").textContent = String(count(["reviewing", "wrapping_up", "publishing"]));
   element("count-queued").textContent = String(count(["queued"]));
   element("count-ci").textContent = String(count(["waiting_ci"]));
   element("count-completed").textContent = String(count(["completed"]));
+  element("count-incomplete").textContent = String(count(["incomplete"]));
   element("count-failed").textContent = String(count(["failed"]));
   element("count-queue").textContent = String(all.filter((review) => !terminal.has(review.status)).length);
   element("count-history").textContent = String(all.filter((review) => terminal.has(review.status)).length);
@@ -93,7 +94,7 @@ function render() {
     (!statusFilter.value || review.status === statusFilter.value) &&
     (!query || `${review.project} !${review.mr} ${review.head}`.toLowerCase().includes(query)),
   );
-  const priority = (review: DashboardReview) => review.status === "reviewing" || review.status === "publishing" ? 0 : terminal.has(review.status) ? 2 : 1;
+  const priority = (review: DashboardReview) => ["reviewing", "wrapping_up", "publishing"].includes(review.status) ? 0 : terminal.has(review.status) ? 2 : 1;
   filtered.sort((a, b) => priority(a) - priority(b) || (b.endedAt ?? 0) - (a.endedAt ?? 0));
   // Leave focused GitLab links in place during automatic refreshes.
   if (rows.contains(document.activeElement)) return;

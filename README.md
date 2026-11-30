@@ -48,7 +48,7 @@ docker logs wormtamer
 docker exec wormtamer node /app/dist/src/main.js --config /etc/wormtamer/config.json status
 ```
 
-Status is read-only. Retrying a terminal failure is a local command run **with the service stopped**, as described in [deployment](docs/deployment.md#retry-a-failed-review).
+Status is read-only. Retrying a terminal failure or an incomplete review is a local command run **with the service stopped**, as described in [deployment](docs/deployment.md#retry-a-failed-or-incomplete-review).
 
 Pi Durable stores conversations and tool results. Protect the database and backups as private source data. Tools run under a separate credential-free identity but have unrestricted local shell and network capabilities; see [security](docs/agents/security.md).
 

@@ -76,7 +76,7 @@ docker exec wormtamer node /app/dist/src/main.js --config /etc/wormtamer/config.
 
 Operational JSON logs show startup, project reconciliation, failures, and review completion. At `debug`, they also show successful project scans. Conversations and tool diagnostics are retained by Pi in the private database rather than copied to stderr.
 
-### Retry a failed review
+### Retry a failed or incomplete review
 
 Correct the reported problem first. Because Pi storage has one writer, stop the service before running the mutating retry command. Run/retry acquire an OS lock beside the database; a conflicting writer exits with status `75` before opening Pi storage. With Compose:
 
@@ -87,7 +87,7 @@ docker compose run --rm --no-deps wormtamer \
 docker compose up -d wormtamer
 ```
 
-Retry durably queues work and exits without starting reconciliation or model execution. A stored result resumes publication without another review. Do not run the retry command using `docker exec` against a running writer.
+Retry durably queues work and exits without starting reconciliation or model execution. For a failed task, a stored result resumes publication without another review. Retrying a published `incomplete` review starts fresh investigation; earlier partial comments remain. See [reliability](agents/reliability.md#durable-execution-and-retries) for recovery semantics. Do not run the retry command using `docker exec` against a running writer.
 
 ## Backups
 

@@ -15,6 +15,10 @@ export function reviewPrompt(baseBranch: string, mergeBaseSha: string, projectGu
   return fullPrompt;
 }
 
+export const wrapUpPrompt = `Stop investigating and write an incomplete review using only evidence already gathered in this conversation. Do not call tools or request further investigation.
+Include only supported findings, using the review guidelines' finding format and final Human Reviewer Callouts (Non-Blocking) section. State the limitations of the review's coverage. Do not invent findings or claim checks that were not completed.
+For this incomplete review, replace the overall correctness verdict with "Incomplete — no approval verdict". If no qualifying findings were established, say so; do not say the code looks good or infer correctness from an absence of findings.`;
+
 // The upstream loader recognizes REVIEW_GUIDELINES.md at the directory containing .pi.
 // Read through the credential-free environment, never through service filesystem access.
 export async function projectGuidelines(env: ExecutionEnv, context: Context): Promise<string | undefined> {

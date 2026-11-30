@@ -14,11 +14,11 @@ When `wait_on_ci` is enabled, only a successful pipeline associated with the cur
 
 CI waiting does not occupy the deployment's active-review slot or consume the GitLab retry budget. Every check refreshes pipeline selection, so a successful replacement pipeline on the same head unblocks the same review. With CI waiting disabled, the application makes no CI eligibility checks.
 
-A single durable slot permits one repository-preparation/model review at a time. Other ready tasks sleep and retry the slot. Retry backoffs release it, and preparation/generation reacquire it before doing work. A terminal task cannot strand the slot indefinitely: the next contender can reclaim it. Publication retries with a stored result do not need another model run.
+A single durable slot permits one repository-preparation/model review at a time, including timeout finalization. Other ready tasks sleep and retry the slot. Retry backoffs release it, and preparation/generation reacquire it before doing work. A terminal task cannot strand the slot indefinitely: the next contender can reclaim it. Publication retries with a stored result do not need another model run.
 
 ## Patch equivalence
 
-Within retained deployment state, the current head's GitLab patch ID can match the latest completed canonical review for the same MR. Such a job completes as equivalent without preparation, model work, or another comment. The canonical review must have a local result and publication; an equivalent job is never itself canonical.
+Within retained deployment state, the current head's GitLab patch ID can match the latest completed canonical review for the same MR. Such a job completes as equivalent without preparation, model work, or another comment. The canonical review must have a complete local result and publication; neither an incomplete review nor an equivalent job is ever canonical.
 
 If GitLab is still collecting the patch ID, wait once for a minute, then proceed without equivalence if it remains pending. Explicit unavailability also permits a normal review. Other lookup failures use normal failure handling.
 
@@ -28,15 +28,23 @@ Patch IDs ignore whitespace and can stay equal despite changes to target-branch 
 
 Pi Durable checkpoints the agent conversation and tool work. Its own replay policy decides how interrupted tools recover: arbitrary Bash commands are not declared replay-safe by Wormtamer. Codemode's stock journal reuses finished nested calls. The application never recreates a completed agent run merely to retry publication.
 
-A persisted ten-minute deadline bounds each review run across restarts. Expiry aborts the child conversation and fails the review; there is no replacement prompt or synthesized incomplete-review comment. Pi's native model-request retries and compaction remain unchanged. A terminal model failure is inspectable and may be explicitly retried after correction.
+Pi's native model-request retries and compaction remain unchanged. A terminal model failure is inspectable and may be explicitly retried after correction; only investigation deadline expiry triggers wrap-up.
 
 GitLab transport/timeouts, `408`, `429`, and server failures, and transient preparation failures, receive at most five attempts per workflow phase. Backoff starts at five seconds and caps at five minutes. A supported `Retry-After` is a minimum wait, up to 24 hours; a longer value fails instead of retrying early. The shared GitLab client gates subsequent requests, with a five-minute gate for `429` without a valid header. This request gate is process-local; task retry deadlines are durable.
 
-Permanent configuration/authorization errors fail. Unexpected application errors do not silently degrade into successful reviews. Pi task faults are separately visible in task status and operational logs. A stopped service can requeue a failed task using the local retry command; a retained result resumes publication rather than generation.
+Permanent configuration/authorization errors fail. Unexpected application errors do not silently degrade into successful reviews. Pi task faults are separately visible in task status and operational logs. A stopped service can requeue a failed task using the local retry command; a retained result, including a partial result, resumes publication rather than generation. Explicit retry of a published `incomplete` review instead clears its result/publication pointer and starts fresh investigation. Earlier partial comments remain in GitLab.
+
+### Timeout wrap-up
+
+Each investigation retains its full persisted ten-minute deadline. Expiry marks the review `wrapping_up` and aborts the current model/tool work, waiting for the child conversation to become idle. The application then submits a wrap-up request in that same conversation with tools disabled and at most one tool round, so an unexpected tool call cannot restart investigation. The request asks for only supported findings already established, coverage limitations, and an incomplete statement instead of a correctness verdict. It contains no time budget.
+
+Finalization has its own persisted two-minute deadline, starting after cancellation. Model/tool cancellation and cleanup can add overhead to the ten-plus-two-minute budgets. Configuration, wrap-up admission, and the parent's answer wait are committed together with a distinct submission/signal key. Recovery before that commit may repeat cancellation; recovery after it waits for the admitted wrap-up rather than aborting or resubmitting it. Neither deadline is refreshed by restart.
+
+Only a completed, validated finalization answer proceeds to publication, with an application-generated notice that coverage is incomplete and the comment is not approval. Publication finishes with workflow status `incomplete` and a completed Pi task. If finalization fails, exceeds its deadline, or returns an invalid answer, the workflow fails and publishes nothing; it never substitutes transcript fragments or a fabricated summary.
 
 ## Publication
 
-A fresh installation UUID and deterministic revision key form a hidden marker. The publication path searches up to 1,000 newest notes and accepts only an exact marker line authored by the authenticated bot. It fails closed when absence cannot be established. It does not import or recover another installation's comments.
+A fresh installation UUID and deterministic revision key form a hidden marker. Partial publications also include the retained model conversation ID: publication recovery reuses that marker, while fresh investigation after an explicit incomplete-review retry can publish a new partial comment without mistaking an older one for its result. The publication path searches up to 1,000 newest notes and accepts only an exact marker line authored by the authenticated bot. It fails closed when absence cannot be established. It does not import or recover another installation's comments.
 
 Before generation, an existing marker can recover an interrupted publication. Before posting, the application searches again, rechecks the current MR head, and reuses the persisted Markdown result. GitLab note creation is never retried blindly: a failed/lost POST response returns to marker reconciliation. The note ID is checkpointed before workflow completion.
 
@@ -48,6 +56,6 @@ The Markdown result is nonempty, at most 60 KiB, and excludes known configured s
 
 Preparation is bounded by a two-minute deadline. It terminates credentialed Git process groups and exposes no partial root. Unfinished agent workspaces are persistent recovery inputs, not startup garbage: do not clear their volume between restarts.
 
-Completed, obsolete, and failed review tasks close their execution helper before removing their own review root. Cleanup failure is a visible task failure rather than a successful review; operator cleanup may be needed. Workspace capacity and deliberately detached shell descendants remain operator boundaries.
+Completed, incomplete, obsolete, and failed review tasks close their execution helper before removing their own review root. Cleanup failure is a visible task failure rather than a successful review; operator cleanup may be needed. Workspace capacity and deliberately detached shell descendants remain operator boundaries.
 
 SIGTERM stops reconciliation and closes Pi Durable without aborting durable work. Helpers are stopped, but unfinished workspace files remain for recovery. The SQLite adapter's default WAL/NORMAL settings protect committed work against process crashes; the newest commits may be lost on host/power failure. The CLI enforces one writer with an OS lock held by the service process until exit. Monitor disk usage, and back up both state and workspaces while stopped, as described in [deployment](../deployment.md#backups).
