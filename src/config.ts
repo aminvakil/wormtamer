@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { dirname, resolve, relative, isAbsolute } from "node:path";
+import { isIP } from "node:net";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 
 export type Config = {
@@ -7,6 +8,7 @@ export type Config = {
   review_workspace_path: string;
   log_level: "debug" | "info" | "warn" | "error";
   wait_on_ci: boolean;
+  listen_address?: { host: string; port: number };
   gitlab: { base_url: string; personal_access_token: string };
   gemini: { api_key: string; base_url?: string; model: string; thinking_level: ModelThinkingLevel };
   authorized_repositories: string[];
@@ -31,12 +33,23 @@ function url(value: unknown, name: string): string {
   }
   return parsed.href.replace(/\/+$/, "");
 }
+function listenAddress(value: unknown): Config["listen_address"] {
+  if (value === undefined) return undefined;
+  const text = required(value, "listen_address");
+  const match = /^(?:\[([^\]]+)\]|([^\s:/?#@\[\]]+)):(\d+)$/.exec(text);
+  const host = match?.[1] ?? match?.[2];
+  const port = Number(match?.[3]);
+  if (!host || (match?.[1] && isIP(host) !== 6) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new Error("Invalid listen_address: expected host:port (bracket IPv6 addresses), port 1–65535");
+  }
+  return { host, port };
+}
 export function containsPath(parent: string, child: string): boolean {
   const rel = relative(parent, child);
   return rel === "" || (!rel.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) && rel !== ".." && !isAbsolute(rel));
 }
 export function parseConfig(value: unknown, path: string): Config {
-  const c = object(value, ["database_path", "review_workspace_path", "log_level", "wait_on_ci", "gitlab", "gemini", "authorized_repositories"], "configuration");
+  const c = object(value, ["database_path", "review_workspace_path", "log_level", "wait_on_ci", "listen_address", "gitlab", "gemini", "authorized_repositories"], "configuration");
   const gitlab = object(c.gitlab, ["base_url", "personal_access_token"], "gitlab");
   const gemini = object(c.gemini, ["api_key", "base_url", "model", "thinking_level"], "gemini");
   const repos = c.authorized_repositories;
@@ -56,6 +69,7 @@ export function parseConfig(value: unknown, path: string): Config {
   return {
     database_path: database, review_workspace_path: workspace, log_level: level as Config["log_level"],
     wait_on_ci: c.wait_on_ci === true,
+    listen_address: listenAddress(c.listen_address),
     gitlab: { base_url: url(gitlab.base_url, "gitlab.base_url"), personal_access_token: required(gitlab.personal_access_token, "gitlab.personal_access_token") },
     gemini: {
       api_key: required(gemini.api_key, "gemini.api_key"), model: required(gemini.model, "gemini.model"),

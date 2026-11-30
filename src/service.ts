@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { BACKGROUND_CONTEXT, withCancel } from "@earendil-works/chord/context";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { loadConfig } from "./config.js";
+import { startDashboard } from "./dashboard.js";
 import { EnvironmentPool } from "./environment.js";
 import { GitLab } from "./gitlab.js";
 import { Workspace } from "./workspace.js";
@@ -30,11 +31,16 @@ async function run() {
   const stop = () => cancel();
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
+  let dashboard: Awaited<ReturnType<typeof startDashboard>> | undefined;
   try {
     if (command === "retry") {
       await reviewer.retry(key!, context);
       log("info", "review_requeued", { key: key! });
       return;
+    }
+    if (config.listen_address) {
+      dashboard = await startDashboard(config, reviewer.harness, context);
+      log("info", "dashboard_listening");
     }
     reviewer.harness.resume();
     log("info", "started");
@@ -56,8 +62,11 @@ async function run() {
     cancel();
     process.removeListener("SIGTERM", stop);
     process.removeListener("SIGINT", stop);
-    try { await reviewer.close(); }
-    finally { await environments.close(); }
+    try { await dashboard?.close(); }
+    finally {
+      try { await reviewer.close(); }
+      finally { await environments.close(); }
+    }
   }
 }
 

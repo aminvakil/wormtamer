@@ -10,7 +10,7 @@ Use [config.example.json](../config.example.json). Keep the real file outside ve
 - `/var/lib/wormtamer-reviews`: new workspace parents use mode `0711`; exposed review roots are owned by `65532`.
 - Review-workspace ancestors must be traversable by the tool identity for reviews to work. Keep this volume separate from state/configuration.
 
-All configured repositories are available to every review. The single repository list is not a sharing policy. Keep the GitLab URL, PAT, model configuration, CI preference, and desired project list; there are no listen-address, webhook-secret, or sharing fields. Unknown configuration fields fail startup. Configuration defaults are documented in [architecture](agents/architecture.md#configuration).
+All configured repositories are available to every review. The single repository list is not a sharing policy. Keep the GitLab URL, PAT, model configuration, CI preference, and desired project list. The optional dashboard binding is described [below](#dashboard); there are no webhook-secret or sharing fields. Unknown configuration fields fail startup. Configuration defaults are documented in [architecture](agents/architecture.md#configuration).
 
 ## Gemini endpoint
 
@@ -38,11 +38,17 @@ docker run --detach \
   ghcr.io/aminvakil/wormtamer:latest
 ```
 
-Alternatively use `docker compose up -d` with the supplied Compose file and a protected `config.json`. There are no ports, ingress routes, reverse proxy, webhook setup, or HTTP healthcheck. Container/process supervision and structured logs provide operational visibility.
+Alternatively use `docker compose up -d` with the supplied Compose file and a protected `config.json`. The default deployment publishes no ports. If enabling the dashboard, configure port publishing or routing yourself; none is added by the supplied Compose file. Container/process supervision and structured logs provide operational visibility.
 
 The Linux image includes Node.js, Bash, Git, CA certificates, curl, ripgrep, fd, Python, and util-linux (`flock`). Build locally with `docker build -t wormtamer .` when a Docker daemon is available. CI builds the image and checks production UID separation and service startup/shutdown inside it.
 
 Keep both volumes persistent, including the workspace volume. A restart resumes unfinished Pi tasks and conversations; it must not delete the files those tools were using. Never start another writer against the same state or workspace volumes.
+
+## Dashboard
+
+Set the optional top-level `listen_address` to enable the read-only dashboard, for example `"listen_address": "127.0.0.1:8080"`. Omit it to disable HTTP entirely. The value is a hostname or IP address plus a port from 1–65535; IPv6 addresses must be bracketed. Wildcard addresses are supported. Invalid values or failure to bind prevent daemon startup. The `status` and `retry` commands do not start a listener.
+
+Open `/` at the configured address. Binding takes place inside the service's network namespace; for containers, choose an appropriate container interface and publish the port separately. Authentication, TLS, firewall rules, and network exposure are operator responsibilities; see the [access boundary](agents/security.md#dashboard-access). Dashboard views and data semantics are documented in [architecture](agents/architecture.md#dashboard).
 
 ## Optional startup setup
 

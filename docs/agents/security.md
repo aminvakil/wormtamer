@@ -16,6 +16,12 @@ Pi Durable persists prompts, responses, tool results, and its own diagnostics. P
 
 The configured Gemini endpoint is trusted with private review content and the model API key. Pi's stock Google provider handles the native protocol; the application supplies credentials and a redirect-rejecting transport through public provider APIs. GitLab API requests also reject redirects, bound response size/time, and omit response bodies from reported errors. Plain HTTP is allowed only as an operator-managed local-network choice.
 
+## Dashboard access
+
+The optional read-only dashboard has no built-in authentication or TLS. The operator chooses its listening address and is responsible for network exposure, access controls, and transport protection, including container port publishing. Loopback is a binding choice, not an authorization boundary against local review tools, which retain network access.
+
+Anyone able to reach the listener can read repository/MR identifiers, commit SHAs, review/task statuses, task timestamps, bounded failure categories, and GitLab links. Treat that metadata as private. The dashboard exposes no configuration, review text, transcripts, raw task errors, filesystem browsing, or state-changing actions. Untrusted display values are inserted as text, and review content is viewed on GitLab rather than rendered locally.
+
 ## Local review agent
 
 The credential-holding service runs as root so that it can prepare private files and launch helpers as UID/GID `65532`. The model never receives a root shell. Do not run the service and review tools under the same identity.

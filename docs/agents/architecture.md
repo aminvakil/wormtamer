@@ -2,7 +2,7 @@
 
 ## System model
 
-One deployment serves one team through one TypeScript daemon and one writable Pi Durable harness. GitLab reconciliation is the sole trigger. There is no listener, webhook ingress, panel, control plane, or external queue.
+One deployment serves one team through one TypeScript daemon and one writable Pi Durable harness. GitLab reconciliation is the sole trigger. An optional read-only HTTP dashboard runs in the same daemon; there is no webhook ingress, control plane, or external queue.
 
 ```text
 GitLab reconciliation → Pi Durable review task
@@ -49,6 +49,14 @@ The review document holds immutable target identity, workflow status, patch iden
 
 A fresh installation deliberately does not recognize previous installations' publication markers. No import or backward compatibility is provided. Automatic lesson extraction and curated memory are [deferred](../plans/automatic-review-lessons.md); persistent conversations alone do not implement that feature.
 
+## Dashboard
+
+The optional dashboard reads review documents and Pi task records through the running harness's public APIs. It adds no persistence or GitLab requests. Queue/history views show one row per MR revision, with filters, counts, task state, available task timestamps, bounded failure categories, and links to GitLab MRs and published comments. Browser refreshes poll every ten seconds; queue display order is not a scheduling guarantee.
+
+A failed, faulted, aborted, or orphaned Pi outcome overrides the last workflow status for display and counts. The last workflow state remains visible when it differs. Raw task diagnostics, review bodies, transcripts, workspace paths, and credentials are not served. The HTTP surface is GET/HEAD-only: the page, its static assets, and `/api/status`. Retry remains an offline CLI action.
+
+The listener starts only for the daemon's run command, before review execution resumes, and closes during shutdown. A bind failure fails startup. See [deployment](../deployment.md#dashboard) for configuration and [security](security.md#dashboard-access) for the access boundary.
+
 ## Compatibility baseline
 
 GitLab 17+ and Gemini 3+ are the supported deployment baseline. Do not add hypothetical compatibility work for older models or servers. Pi's catalog must contain the configured model and support its requested thinking level.
@@ -61,6 +69,7 @@ The explicit `--config FILE` JSON file rejects unknown fields. Relative paths re
 
 - `log_level`: `debug`, `info`, `warn`, or `error`; default `info`. Logs contain operational metadata, not transcripts.
 - `wait_on_ci`: boolean; default `false`.
+- Optional dashboard binding is documented under [deployment](../deployment.md#dashboard).
 - `gemini.thinking_level`: Pi thinking level; default `medium`, validated against the selected model's metadata.
 - `gemini.base_url`: optional endpoint root. When supplied, the selected model's API path from Pi's Google catalog is retained; otherwise its stock Google endpoint is used. See [deployment](../deployment.md#gemini-endpoint) for endpoint requirements.
 

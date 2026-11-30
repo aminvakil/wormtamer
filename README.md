@@ -2,7 +2,7 @@
 
 A small, self-hosted GitLab merge request reviewer built on **Pi Durable**.
 
-Wormtamer polls configured projects, reviews ready MR revisions with Gemini, and posts one Markdown review. There is no HTTP server, webhook configuration, web panel, or external queue.
+Wormtamer polls configured projects, reviews ready MR revisions with Gemini, and posts one Markdown review. An optional read-only dashboard shows the queue and review history. There are no webhooks or external queues.
 
 ## What it does
 
@@ -35,11 +35,13 @@ docker run --detach \
   ghcr.io/aminvakil/wormtamer:latest
 ```
 
-No ports need to be published. `compose.yml` provides the same deployment with a local `config.json` mount.
+The default deployment needs no published ports. `compose.yml` provides the same deployment with a local `config.json` mount.
 
 For `gemini.base_url`, use the endpoint root (for example `https://gemini.example`), not an OpenAI-compatible URL. See [deployment](docs/deployment.md) for Pi's native Gemini endpoint requirements, permissions, startup setup, operations, and backups.
 
 ## Observe
+
+For browser-based queue and history views, enable the [optional dashboard](docs/deployment.md#dashboard).
 
 ```sh
 docker logs wormtamer
