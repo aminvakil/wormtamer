@@ -4,12 +4,11 @@ Run one container and one writable Pi Durable harness per installation. Start wi
 
 ## Configuration and permissions
 
-Use [config.example.json](../config.example.json). Keep the real file outside version control, root-owned and mode `0600`, and mount it read-only at `/etc/wormtamer/config.json`. The service runs as root only to prepare private state and launch credential-free UID/GID `65532` review helpers. Startup rejects unsafe private paths or a workspace parent that tools cannot traverse.
+Use [config.example.json](../config.example.json). Keep the real file outside version control, readable by the service, and mount it read-only at `/etc/wormtamer/config.json`. The service runs as root to prepare private state and launch credential-free UID/GID `65532` review helpers. Startup file checks and operator-managed filesystem protection are described in [security](agents/security.md#credentials-and-application-state).
 
-- `/var/lib/wormtamer`: root-owned `0700`, containing `reviews.sqlite` and its sidecars.
-- `/var/lib/wormtamer-reviews`: root-owned `0711`; exposed review roots are owned by `65532`.
-- Configuration and state ancestors must not be replaceable by the tool identity. Root-owned sticky temporary directories are allowed; ordinary group/world-writable ancestors are not.
-- Review-workspace ancestors must be traversable by the tool identity. Keep this volume separate from state/configuration.
+- `/var/lib/wormtamer`: contains `reviews.sqlite` and its sidecars; new state directories default to mode `0700`.
+- `/var/lib/wormtamer-reviews`: new workspace parents use mode `0711`; exposed review roots are owned by `65532`.
+- Review-workspace ancestors must be traversable by the tool identity for reviews to work. Keep this volume separate from state/configuration.
 
 All configured repositories are available to every review. The single repository list is not a sharing policy. Keep the GitLab URL, PAT, model configuration, CI preference, and desired project list; there are no listen-address, webhook-secret, or sharing fields. Unknown configuration fields fail startup. Configuration defaults are documented in [architecture](agents/architecture.md#configuration).
 

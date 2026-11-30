@@ -8,7 +8,7 @@ The configured project list bounds trusted GitLab discovery and preparation. Eve
 
 ## Credentials and application state
 
-The GitLab PAT and model key are loaded only by the trusted application from a root-owned mode-0600 configuration file. SQLite state and sidecars live under a root-owned mode-0700 directory. The application validates path ownership/permissions and rejects workspace overlap with private paths. Ancestor directories must not allow review tools to replace these locations.
+The GitLab PAT and model key are loaded by the trusted application from the configuration file. Startup reads and parses this file first and checks readability of existing SQLite state and sidecars, without enforcing file or parent-directory ownership or permission modes. Workspace overlap with configuration and state is still rejected. Filesystem protection of credentials and state is operator-managed.
 
 Credentials are not placed in model instructions, repository URLs, command arguments, retained Git configuration, or helper environments. Configured-secret matches in prompts/transcripts are rejected before model requests, and matches in final output are rejected before publication. These checks do not identify arbitrary secrets committed to repositories.
 
@@ -22,7 +22,7 @@ The credential-holding service runs as root so that it can prepare private files
 
 Pi Durable's built-in read, Bash, and codemode implementations and prompts are unchanged. An application-owned public `ExecutionEnv` adapter forwards filesystem/shell operations over IPC to stock `NodeExecutionEnv` in a credential-free helper. The parent never opens a model-selected file. The helper receives only `PATH`, `HOME`, `TMPDIR`, and locale settings, with no inherited service environment or credential-bearing descriptors. Native read handles, command streaming, cancellation, output truncation, spills, and error behavior remain upstream-owned.
 
-Codemode runs through Pi's stock QuickJS implementation and can compose only the registered read/Bash tools. The application adds no model-facing GitLab or state-administration capability. Its typed documents and credentials remain outside the helper's OS permissions.
+Codemode runs through Pi's stock QuickJS implementation and can compose only the registered read/Bash tools. The application adds no model-facing GitLab or state-administration capability. Filesystem access to its typed documents and credentials depends on the operator-managed permissions described above.
 
 Before model execution, trusted Git processes prepare all repositories beneath a root-owned mode-0700 staging directory. Authentication is a transient environment HTTP header. Global/system Git configuration, helpers, hooks, prompts, and redirects are disabled for setup. All credentialed process groups finish before retained configuration is validated and ownership is transferred without following repository symlinks. The complete root is atomically exposed to the helper identity. A restarted preparation rebuilds only its own destination and never authenticates inside a previously exposed tree.
 

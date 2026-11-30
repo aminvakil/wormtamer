@@ -21,7 +21,7 @@ Automatic lesson extraction is [deferred](docs/plans/automatic-review-lessons.md
 Requirements: Docker, a GitLab 17+ bot PAT with `api` scope and Reporter access to each configured repository, and a Gemini API key. The configured model must be available in Pi's Google catalog and support the configured thinking level.
 
 1. Copy `config.example.json` to a private configuration file and replace credentials, model name, GitLab URL, and repository paths.
-2. Make that file root-owned with mode `0600`; do not put real credentials in version control.
+2. Make that file readable by the service; do not put real credentials in version control.
 3. Run one container with separate persistent state and review-workspace volumes:
 
 ```sh
