@@ -14,10 +14,10 @@ All configured repositories are available to every review. The single repository
 
 ## Gemini endpoint
 
-Leave `gemini.base_url` empty or omit it for Pi's stock Google endpoint. For an instance such as `https://gemini.example`, supply that root URL; Wormtamer appends `/v1` and Pi sends requests such as:
+Leave `gemini.base_url` empty or omit it for Pi's stock Google endpoint. For an instance such as `https://gemini.example`, supply that root URL. Wormtamer retains the selected model's API path from Pi's Google catalog rather than choosing an API version. With the pinned Pi version, requests use:
 
 ```text
-POST /v1/models/gemini-3.8-flash:streamGenerateContent?alt=sse
+POST /v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse
 x-goog-api-key: <configured key>
 ```
 

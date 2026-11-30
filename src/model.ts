@@ -8,7 +8,11 @@ export function createModelAccess(config: Config) {
   const stock = google.getModels().find((model) => model.id === config.gemini.model);
   if (!stock) throw new Error("Model is not in Pi's Google catalog");
   if (stock.thinkingLevelMap?.[config.gemini.thinking_level] === null) throw new Error("Thinking level is unsupported by the configured model");
-  const model = { ...stock, baseUrl: config.gemini.base_url ? `${config.gemini.base_url}/v1` : stock.baseUrl };
+  // Keep Pi's API path/version; configuration changes only the endpoint root.
+  const model = {
+    ...stock,
+    baseUrl: config.gemini.base_url ? config.gemini.base_url + new URL(stock.baseUrl).pathname : stock.baseUrl,
+  };
   const secrets = [config.gitlab.personal_access_token, config.gemini.api_key];
   const models = createModels({
     authContext: {

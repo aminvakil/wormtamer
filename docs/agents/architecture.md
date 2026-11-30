@@ -62,6 +62,6 @@ The explicit `--config FILE` JSON file rejects unknown fields. Relative paths re
 - `log_level`: `debug`, `info`, `warn`, or `error`; default `info`. Logs contain operational metadata, not transcripts.
 - `wait_on_ci`: boolean; default `false`.
 - `gemini.thinking_level`: Pi thinking level; default `medium`, validated against the selected model's metadata.
-- `gemini.base_url`: optional endpoint root. When supplied, `/v1` is appended and Pi sends native streaming Gemini requests; otherwise its stock Google endpoint is used.
+- `gemini.base_url`: optional endpoint root. When supplied, the selected model's API path from Pi's Google catalog is retained; otherwise its stock Google endpoint is used. See [deployment](../deployment.md#gemini-endpoint) for endpoint requirements.
 
 URLs must be HTTP(S), without embedded credentials, query, or fragment. HTTPS is recommended. The local API endpoint, network, and storage are operator-managed. See [deployment](../deployment.md) for commands and filesystem permissions, and [reliability](reliability.md) for scheduling/publication semantics.

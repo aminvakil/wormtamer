@@ -37,7 +37,7 @@ docker run --detach \
 
 No ports need to be published. `compose.yml` provides the same deployment with a local `config.json` mount.
 
-For `gemini.base_url`, use the endpoint root (for example `https://gemini.example`), not an OpenAI-compatible URL. Pi uses native Gemini streaming requests under `/v1` for this configured endpoint. See [deployment](docs/deployment.md) for endpoint requirements, permissions, startup setup, operations, and backups.
+For `gemini.base_url`, use the endpoint root (for example `https://gemini.example`), not an OpenAI-compatible URL. See [deployment](docs/deployment.md) for Pi's native Gemini endpoint requirements, permissions, startup setup, operations, and backups.
 
 ## Observe
 
