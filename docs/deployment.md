@@ -48,7 +48,9 @@ Keep both volumes persistent, including the workspace volume. A restart resumes 
 
 Set the optional top-level `listen_address` to enable the read-only dashboard, for example `"listen_address": "127.0.0.1:8080"`. Omit it to disable HTTP entirely. The value is a hostname or IP address plus a port from 1–65535; IPv6 addresses must be bracketed. Wildcard addresses are supported. Invalid values or failure to bind prevent daemon startup. The `status` and `retry` commands do not start a listener.
 
-Open `/` at the configured address. Binding takes place inside the service's network namespace; for containers, choose an appropriate container interface and publish the port separately. Authentication, TLS, firewall rules, and network exposure are operator responsibilities; see the [access boundary](agents/security.md#dashboard-access). Dashboard views and data semantics are documented in [architecture](agents/architecture.md#dashboard).
+Open `/` at the configured address. Binding takes place inside the service's network namespace; for containers, choose an appropriate container interface and publish the port separately. Startup logs include the bound host and port. Authentication, TLS, firewall rules, and network exposure are operator responsibilities; see the [access boundary](agents/security.md#dashboard-access). Dashboard views and data semantics are documented in [architecture](agents/architecture.md#dashboard).
+
+For a reverse proxy mounted under a path prefix, use a trailing slash on the public dashboard URL and strip that prefix when forwarding upstream. Assets and API requests use relative URLs.
 
 ## Optional startup setup
 

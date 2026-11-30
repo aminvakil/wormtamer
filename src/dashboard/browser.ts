@@ -124,7 +124,7 @@ async function load() {
   clearTimeout(timer);
   refresh.disabled = true;
   try {
-    const response = await fetch("/api/status", { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+    const response = await fetch("./api/status", { cache: "no-store", signal: AbortSignal.timeout(15_000) });
     if (!response.ok) throw new Error("Refresh failed");
     data = await response.json() as DashboardData;
     updateRepositories();

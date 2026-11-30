@@ -5,8 +5,8 @@ export const html = `<!doctype html>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Reviews · Wormtamer</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/dashboard.css">
-  <script type="module" src="/dashboard.js"></script>
+  <link rel="stylesheet" href="./dashboard.css">
+  <script type="module" src="./dashboard.js"></script>
 </head>
 <body>
   <header class="topbar"><div class="shell brand"><span class="brand-mark" aria-hidden="true">w</span><span>Wormtamer</span><span class="read-only">Read only</span></div></header>

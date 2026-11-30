@@ -40,7 +40,7 @@ async function run() {
     }
     if (config.listen_address) {
       dashboard = await startDashboard(config, reviewer.harness, context);
-      log("info", "dashboard_listening");
+      log("info", "dashboard_listening", config.listen_address);
     }
     reviewer.harness.resume();
     log("info", "started");
