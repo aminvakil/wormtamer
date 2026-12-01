@@ -76,7 +76,9 @@ docker exec wormtamer node /app/dist/src/main.js --config /etc/wormtamer/config.
 
 `status` opens a read-only harness and does not resume tasks or make external requests. It prints review keys, projects/MRs/heads, persisted workflow status, actual Pi task status/outcome, and bounded failure categories. A Pi-level fault can leave the last application status unchanged; the task outcome is authoritative. It is safe alongside the one writer.
 
-Operational JSON logs show startup, project reconciliation, failures, and review completion. At `debug`, they also show successful project scans. Conversations and tool diagnostics are retained by Pi in the private database rather than copied to stderr.
+Operational JSON logs show startup, project reconciliation, failures, and review completion. With `"log_level": "debug"`, they also show successful project scans and `review_model_started` / `review_model_finished` and `review_tool_started` / `review_tool_finished` events. Activity events include the project, MR number, review key, review task, conversation, and model/tool task IDs. Tool events name `read`, `bash`, or `codemode` and include `parentTask` for nested calls; finished events report `success`, `error`, or (for model requests) `aborted`. Model events also include the response's `stopReason`.
+
+Follow activity with `docker logs --follow wormtamer` (substitute your container name). The parent review task can be sleeping while these model/tool tasks run. These are best-effort hook events, not a durable audit trail: interruptions can leave unmatched events, and recovery can repeat them. Arguments, commands, file paths, prompts, responses, tool output, and raw errors are not logged. Conversations and tool diagnostics remain in Pi's private database.
 
 ### Retry a failed or incomplete review
 

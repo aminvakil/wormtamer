@@ -1,11 +1,11 @@
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { Models } from "@earendil-works/pi-ai";
 import { CodemodeSandbox } from "@earendil-works/pi-codemode";
-import { createRegistry, defineExtension, Harness, section, type Storage } from "@earendil-works/pi-durable";
+import { createRegistry, defineExtension, GenerationTask, Harness, hook, section, ToolTask, type HookApi, type Storage, type ToolHookCall } from "@earendil-works/pi-durable";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { createReadTool, createBashTool } from "@earendil-works/pi-durable/tools";
 import { createWorkflow, type WorkflowDependencies } from "./workflow.js";
-import { Repositories } from "./state.js";
+import { Repositories, Review } from "./state.js";
 
 export async function openReviewer(storage: Storage, models: Models, dependencies: WorkflowDependencies, context: Context = BACKGROUND_CONTEXT) {
   const sandbox = new CodemodeSandbox();
@@ -16,8 +16,53 @@ export async function openReviewer(storage: Storage, models: Models, dependencie
   const workflow = createWorkflow({ ...dependencies, agent: { ...dependencies.agent, tools: [read, bash, ...(codemode.tools ?? [])] } });
   registry.install(defineExtension({ name: "review-tools", tools: [read, bash] }));
   registry.install(codemode);
+  async function logActivity(event: string, api: HookApi, ctx: Context, fields: Record<string, string | number> = {}) {
+    if (dependencies.config.log_level !== "debug") return;
+    try {
+      // Ownership, unlike fork ancestry or the active slot, identifies this attempt.
+      const owner = (await storage.conversation(api.conversationId, ctx))?.owner;
+      if (!owner) return;
+      const job = await api.snapshot(Review, owner.conversationId, ctx);
+      if (!job) return;
+      dependencies.log("debug", event, {
+        key: job.key, project: job.projectPath, mr: job.iid,
+        reviewTask: owner.taskId, conversation: api.conversationId, task: api.taskId, ...fields,
+      });
+    } catch {
+      // A failing beforeTool hook blocks execution; logging must never do that.
+    }
+  }
+  const toolFields = (call: ToolHookCall): Record<string, string | number> => ({
+    // Unknown names and call IDs are model-controlled, so don't copy them to logs.
+    tool: ["read", "bash", "codemode"].includes(call.name) ? call.name : "unknown",
+    ...(call.parent ? { parentTask: call.parent.taskId } : {}),
+  });
   registry.install(defineExtension({
     name: "wormtamer", tasks: [workflow.task],
+    hooks: [
+      hook(GenerationTask, {
+        beforeRequest: async (_request, api, ctx) => {
+          await logActivity("review_model_started", api, ctx);
+          return undefined;
+        },
+        afterResponse: (message, api, ctx) => logActivity("review_model_finished", api, ctx, {
+          outcome: message.stopReason === "error" || message.stopReason === "aborted" ? message.stopReason : "success",
+          stopReason: message.stopReason,
+        }),
+      }),
+      hook(ToolTask, {
+        beforeTool: async (call, api, ctx) => {
+          await logActivity("review_tool_started", api, ctx, toolFields(call));
+          return undefined;
+        },
+        afterTool: async (call, result, api, ctx) => {
+          await logActivity("review_tool_finished", api, ctx, {
+            ...toolFields(call), outcome: result.isError ? "error" : "success",
+          });
+          return undefined;
+        },
+      }),
+    ],
     sections: [
       section("cwd", (input) => input.env?.cwd),
       section("repositories", async (input, ctx) => {
