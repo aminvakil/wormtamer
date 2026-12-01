@@ -9,13 +9,14 @@ export const html = `<!doctype html>
   <script type="module" src="./dashboard.js"></script>
 </head>
 <body>
-  <header class="topbar"><div class="shell brand"><span class="brand-mark" aria-hidden="true">w</span><span>Wormtamer</span><span class="read-only">Read only</span></div></header>
+  <header class="topbar"><div class="shell brand"><span class="brand-mark" aria-hidden="true">w</span><span>Wormtamer</span></div></header>
   <main class="shell">
     <div class="heading">
       <div><p class="eyebrow">MERGE REQUEST REVIEWS</p><h1>Review activity</h1><p class="muted">The queue and review history across your repositories.</p></div>
       <div class="refresh"><p id="connection" role="status">Connecting…</p><button id="refresh" type="button">Refresh</button></div>
     </div>
     <p id="error" class="error-banner" role="alert" hidden></p>
+    <p id="action" class="action-banner" role="status" tabindex="-1" hidden></p>
     <noscript><p class="error-banner">Enable JavaScript to load review activity.</p></noscript>
     <section class="summary" aria-label="Review totals">
       <div><p><span class="dot blue"></span>In progress</p><strong id="count-active">—</strong></div>
@@ -42,7 +43,7 @@ export const html = `<!doctype html>
       <div class="table-scroll" tabindex="0" role="region" aria-label="Review list">
         <table>
           <caption class="sr-only">Merge request revisions and their review state</caption>
-          <thead><tr><th scope="col">Merge request</th><th scope="col">Commit</th><th scope="col">Review status</th><th scope="col">Task</th><th scope="col">Finished</th><th scope="col">Result</th></tr></thead>
+          <thead><tr><th scope="col">Merge request</th><th scope="col">Commit</th><th scope="col">Review status</th><th scope="col">Task</th><th scope="col">Finished</th><th scope="col">Result / action</th></tr></thead>
           <tbody id="reviews"></tbody>
         </table>
       </div>
@@ -72,7 +73,6 @@ p { margin: 0; }
 .topbar { background: #fff; border-bottom: 1px solid #e1e5e8; }
 .brand { min-height: 68px; display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 17px; letter-spacing: -.4px; }
 .brand-mark { display: grid; place-items: center; background: #203b35; color: #fff; width: 29px; height: 29px; border-radius: 7px; font-size: 22px; font-family: Georgia, serif; font-style: italic; }
-.read-only { margin-left: auto; font-size: 12px; letter-spacing: 0; font-weight: 500; color: #64717a; border: 1px solid #dfe4e7; padding: 4px 8px; border-radius: 4px; }
 .heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin: 42px 0 28px; }
 .eyebrow { font-size: 11px; letter-spacing: 1.5px; color: #64717a; font-weight: 650; }
 h1 { font-size: 30px; letter-spacing: -.9px; font-weight: 650; margin: 8px 0; }
@@ -118,6 +118,9 @@ code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size
 .task, .time, .result { white-space: nowrap; line-height: 1.8; font-size: 12px; }
 .time { color: #63717c; }
 .error-category { color: #a33c3c; }
+.continue-review { display: block; margin-top: 5px; font-size: 12px; }
+.continue-review:first-child { margin-top: 0; }
+.action-banner { color: #246248; background: #e9f5ef; border: 1px solid #c5dfd0; padding: 13px 16px; border-radius: 6px; margin-bottom: 20px; line-height: 1.5; }
 .empty { text-align: center; padding: 54px 24px; border-top: 1px solid #edf0f2; }
 .empty strong { font-size: 15px; font-weight: 600; }
 .empty p { margin-top: 9px; color: #63717c; font-size: 13px; line-height: 1.5; }

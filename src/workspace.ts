@@ -45,7 +45,7 @@ export class Workspace {
     }
   }
 
-  async prepare(key: string, project: Project, mr: MergeRequest, projects: Project[], signal?: AbortSignal): Promise<PreparedWorkspace> {
+  async prepare(key: string, project: Project, mr: MergeRequest, projects: Project[], signal?: AbortSignal, restore?: PreparedWorkspace): Promise<PreparedWorkspace> {
     this.validateKey(key);
     const deadline = AbortSignal.timeout(120_000);
     const stopped = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -67,6 +67,13 @@ export class Workspace {
       }
       if (!projects.some(entry => entry.id === project.id && entry.path === project.path && entry.defaultBranch === project.defaultBranch) ||
           mr.projectId !== project.id || !Number.isSafeInteger(mr.iid) || mr.iid <= 0 || !revision.test(mr.head)) throw invalid();
+      if (restore && (restore.cwd !== join(this.root, key, `repo-${project.id}`) || !revision.test(restore.mergeBase) ||
+          restore.repositories.length !== projects.length || new Set(restore.repositories.map(repo => repo.path)).size !== projects.length ||
+          projects.some(entry => {
+            const saved = restore.repositories.find(repo => repo.path === entry.path);
+            return !saved || saved.cwd !== join(this.root, key, `repo-${entry.id}`) || !revision.test(saved.head) ||
+              (entry.id === project.id && saved.head !== mr.head);
+          }))) throw new WorkspaceError("repository_restore_invalid", false);
 
       await this.checkRoot();
       const staging = join(this.root, ".staging");
@@ -109,9 +116,14 @@ export class Workspace {
           throw failed();
         }
       };
+      const ensureCommit = async (cwd: string, head: string) => {
+        try { await git(cwd, ["cat-file", "-e", `${head}^{commit}`]); }
+        catch { await git(cwd, ["fetch", "--no-tags", "origin", head], true); }
+        if ((await git(cwd, ["rev-parse", "--verify", `${head}^{commit}`])).trim() !== head) throw invalid();
+      };
       const repositories: PreparedWorkspace["repositories"] = [];
       const remotes: Array<{ cwd: string; url: string }> = [];
-      let mergeBase = "";
+      let mergeBase = restore?.mergeBase ?? "";
       for (const entry of projects) {
         const cwd = join(stage, `repo-${entry.id}`);
         const url = `${this.baseURL}/${entry.path.split("/").map(encodeURIComponent).join("/")}.git`;
@@ -125,13 +137,22 @@ export class Workspace {
           ref = `refs/merge-requests/${mr.iid}/head`;
           await git(cwd, ["fetch", "--no-tags", "origin", `+${ref}:${ref}`], true);
         }
-        const head = (await git(cwd, ["rev-parse", "--verify", `${ref}^{commit}`])).trim();
+        let head = (await git(cwd, ["rev-parse", "--verify", `${ref}^{commit}`])).trim();
         if (!revision.test(head)) throw failed();
         if (entry.id === project.id && head !== mr.head) throw new WorkspaceError("repository_head_mismatch", false);
+        if (restore) {
+          head = restore.repositories.find(repo => repo.path === entry.path)!.head;
+          await ensureCommit(cwd, head);
+        }
         await git(cwd, ["checkout", "--detach", head, "--"]);
         if (entry.id === project.id) {
-          mergeBase = (await git(cwd, ["merge-base", "HEAD", `refs/remotes/origin/${mr.targetBranch}`])).trim();
-          if (!revision.test(mergeBase)) throw failed();
+          if (restore) {
+            await ensureCommit(cwd, mergeBase);
+            await git(cwd, ["merge-base", "--is-ancestor", mergeBase, "HEAD"]);
+          } else {
+            mergeBase = (await git(cwd, ["merge-base", "HEAD", `refs/remotes/origin/${mr.targetBranch}`])).trim();
+            if (!revision.test(mergeBase)) throw failed();
+          }
         }
         remotes.push({ cwd, url });
         repositories.push({ path: entry.path, cwd: join(this.root, key, `repo-${entry.id}`), head });

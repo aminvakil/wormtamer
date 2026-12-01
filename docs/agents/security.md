@@ -18,9 +18,11 @@ The configured Gemini endpoint is trusted with private review content and the mo
 
 ## Dashboard access
 
-The optional read-only dashboard has no built-in authentication or TLS. The operator chooses its listening address and is responsible for network exposure, access controls, and transport protection, including container port publishing. Loopback is a binding choice, not an authorization boundary against local review tools, which retain network access.
+The optional dashboard has no built-in authentication or TLS. Anyone who can reach it is authorized to continue eligible failed reviews, potentially spending model quota and publishing GitLab comments. The operator chooses its listening address and is responsible for network exposure, access controls, and transport protection, including container port publishing. Loopback is a binding choice, not an authorization boundary against local review tools, which retain network access.
 
-Anyone able to reach the listener can read repository/MR identifiers, commit SHAs, review/task statuses, task timestamps, bounded failure categories, and GitLab links. Treat that metadata as private. The dashboard exposes no configuration, review text, transcripts, raw task errors, filesystem browsing, or state-changing actions. Untrusted display values are inserted as text, and review content is viewed on GitLab rather than rendered locally.
+Anyone able to reach the listener can read repository/MR identifiers, commit SHAs, review/task statuses, task timestamps, bounded failure categories, and GitLab links. Treat that metadata as private. The dashboard exposes no configuration, review text, transcripts, raw task errors, or filesystem browsing. Its only state-changing action is [failed-review continuation](reliability.md#manual-continuation). Untrusted display values are inserted as text, and review content is viewed on GitLab rather than rendered locally.
+
+Continuation requires a POST with a non-simple task-identity header; the server serves no CORS permissions and rejects cross-origin/site browser requests. These checks prevent drive-by browser submissions, not direct access by network clients. Reverse proxies must preserve the public Host header. The review identity has network access and can reach an exposed dashboard too; this is part of the accepted reachability-based authorization boundary.
 
 ## Local review agent
 

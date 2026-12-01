@@ -39,7 +39,7 @@ async function run() {
       return;
     }
     if (config.listen_address) {
-      dashboard = await startDashboard(config, reviewer.harness, context);
+      dashboard = await startDashboard(config, reviewer.harness, reviewer.continueReview, context);
       log("info", "dashboard_listening", config.listen_address);
     }
     reviewer.harness.resume();

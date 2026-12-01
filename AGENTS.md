@@ -9,7 +9,7 @@ Build a minimal, self-hosted, polling-only GitLab merge request reviewer. Each d
 - Use TypeScript, Node.js, Pi Durable's SQLite backend, and Pi's Google provider for the configured Gemini endpoint.
 - Build only on public APIs; never patch or fork internals or reimplement bundled tools, prompts, truncation, or replay behavior.
 - Use the pinned upstream pi-review rubric and base-branch prompt verbatim. Do not add the former custom review rubric or JSON schema.
-- Run reconciliation, durable review work, and the optional read-only dashboard in one daemon and one replica. Do not add webhooks or mutating HTTP APIs without approval.
+- Run reconciliation, durable review work, and the optional dashboard in one daemon and one replica. Its only mutating HTTP action is continuation of eligible failed reviews. Do not add webhooks or other mutating HTTP APIs without approval.
 - Keep deployments single-tenant. Do not add a control plane, provider abstraction, additional database, queue service, or parallel agent/job engine without an approved need.
 - Admit work durably through Pi tasks/documents and reconcile external effects idempotently. No legacy import or backward compatibility is required.
 - Every configured repository is available to every review; do not add sharing controls. Automatic lesson extraction remains deferred.

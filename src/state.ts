@@ -20,6 +20,7 @@ export type Job = {
   taskId: TaskId<null> | null; status: ReviewStatus; error: string | null;
   patchId: string | null; body: string | null; noteId: number | null;
   incomplete?: boolean;
+  wrapUpSubmitted?: boolean;
   modelConversation: ConversationId | null; cwd: string | null; mergeBase: string | null; targetBranch: string | null;
 };
 export const Review = defineDoc<Job>({
@@ -29,7 +30,7 @@ export const Review = defineDoc<Job>({
     modelConversation: null, cwd: null, mergeBase: null, targetBranch: null }),
   checkpointWhen: () => true,
 });
-export const Repositories = defineDoc<{ repositories: RepositoryContext[] }>({
+export const Repositories = defineDoc<{ repositories: RepositoryContext[]; restored?: boolean }>({
   kind: "wormtamer.repositories", version: 1, scope: "conversation", history: "latest", fork: "initial",
   initial: () => ({ repositories: [] }), checkpointWhen: () => true,
 });

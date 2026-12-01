@@ -12,12 +12,14 @@ import { WorkspaceError, type Workspace } from "./workspace.js";
 import { ReviewError, rejectSecrets, validateReview } from "./safety.js";
 import { projectGuidelines, reviewPrompt, wrapUpPrompt } from "./prompts.js";
 import { Deployment, Review, Repositories, type Job, type ReviewStatus } from "./state.js";
+import { failedReview, findContinuation, unchangedContinuation } from "./continuation.js";
 
 export type Log = (level: "debug" | "info" | "warn" | "error", event: string, fields?: Record<string, string | number>) => void;
-type Phase = "gate" | "prepare" | "generate" | "answer" | "wrap_up" | "wrap_up_answer" | "publish" | "finish";
+type Phase = "gate" | "prepare" | "restore" | "continue" | "generate" | "answer" | "wrap_up" | "wrap_up_answer" | "publish" | "finish";
 type Checkpoint = { phase: Phase; attempt: number; patchWaited?: boolean; outcome?: ReviewStatus };
-type Runtime = TaskRuntime<null, Checkpoint, null, object>;
-type Running = RunningTask<null, Checkpoint, null>;
+type Input = null | "continue";
+type Runtime = TaskRuntime<Input, Checkpoint, null, object>;
+type Running = RunningTask<Input, Checkpoint, null>;
 export type WorkflowDependencies = {
   config: Config;
   gitlab: Pick<GitLab, "project" | "openMergeRequests" | "mergeRequest" | "ciReady" | "patchId" | "findNote" | "publishNote">;
@@ -87,7 +89,7 @@ export function createWorkflow(deps: WorkflowDependencies) {
     const signal = await runtime.readSignal(SubmissionSettled, key, context);
     if (signal?.kind !== "value") return false;
     const settled = signal.value;
-    if (settled.status !== "done" || settled.type !== "input") {
+    if (settled.status !== "done" || (settled.type !== "input" && settled.type !== "continue")) {
       throw new ReviewError(key === "answer" ? "model_run_failed" : "review_wrap_up_failed");
     }
     await runtime.commit(async (tx) => {
@@ -104,7 +106,7 @@ export function createWorkflow(deps: WorkflowDependencies) {
     }, context);
     return true;
   }
-  function guarded(body: (task: Running, runtime: Runtime, context: Context, job: Job) => Promise<void>): PhaseHandler<null, Checkpoint, Checkpoint, null, object> {
+  function guarded(body: (task: Running, runtime: Runtime, context: Context, job: Job) => Promise<void>): PhaseHandler<Input, Checkpoint, Checkpoint, null, object> {
     return async (task, runtime, context) => {
       try {
         await body(task, runtime, context, await jobOf(runtime, context));
@@ -145,7 +147,7 @@ export function createWorkflow(deps: WorkflowDependencies) {
       }
     };
   }
-  const task = defineTask<null, Checkpoint, null>({
+  const task = defineTask<Input, Checkpoint, null>({
     name: "wormtamer.review", version: 1, initial: () => ({ phase: "gate", attempt: 0 }),
     phases: {
       gate: guarded(async (task, runtime, context, job) => {
@@ -166,6 +168,11 @@ export function createWorkflow(deps: WorkflowDependencies) {
             (await tx.doc(Review, runtime.conversationId)).status = "waiting_ci";
             return { status: "sleeping", until: runtime.now() + timing.ci, checkpoint: task.state.checkpoint };
           }, context);
+          return;
+        }
+        if (task.input === "continue") {
+          if (!await acquireSlot(task, runtime, context)) return;
+          await runtime.commit(() => ({ status: "running", checkpoint: { phase: "restore", attempt: 0 } }), context);
           return;
         }
         let patchId: string | null;
@@ -215,6 +222,40 @@ export function createWorkflow(deps: WorkflowDependencies) {
           return { status: "running", checkpoint: { phase: "generate", attempt: 0 } };
         }, context);
       }),
+      restore: guarded(async (task, runtime, context, job) => {
+        const { project, mr } = await current(job, runtime.signal);
+        if (await pauseDraft(task, runtime, context, mr) || !await acquireSlot(task, runtime, context)) return;
+        const saved = await runtime.snapshot(Repositories, job.modelConversation!, context);
+        if (!saved?.repositories.length || !job.cwd || !job.mergeBase) throw new ReviewError("review_not_continuable");
+        const projects: Project[] = [];
+        for (const path of config.authorized_repositories) projects.push(await gitlab.project(path, runtime.signal));
+        await environments.release(job.cwd);
+        await workspace.prepare(job.key, project, mr, projects, runtime.signal, {
+          cwd: job.cwd, mergeBase: job.mergeBase, repositories: saved.repositories.map(repo => ({ ...repo })),
+        });
+        await runtime.commit(async (tx) => {
+          await configure(tx, job.modelConversation!, {
+            ...deps.agent, cwd: job.cwd!, ...(job.incomplete ? { tools: [], maxTurns: 1 } : {}),
+          });
+          (await tx.doc(Repositories, job.modelConversation!)).restored = true;
+          return { status: "running", checkpoint: {
+            phase: job.incomplete && !job.wrapUpSubmitted ? "wrap_up" : "continue", attempt: 0,
+          } };
+        }, context);
+      }),
+      continue: guarded(async (task, runtime, context, job) => {
+        const { mr } = await current(job, runtime.signal);
+        if (await pauseDraft(task, runtime, context, mr) || !await acquireSlot(task, runtime, context)) return;
+        const child = (await runtime.conversation(job.modelConversation!, context))!;
+        const key = job.incomplete ? "wrap_up_answer" : "answer";
+        await runtime.commit(async (tx) => {
+          await child.admit(tx, { type: "continue", requestId: `continue:${runtime.taskId}`,
+            notify: { taskId: runtime.taskId, key } });
+          (await tx.doc(Review, runtime.conversationId)).status = job.incomplete ? "wrapping_up" : "reviewing";
+          return { status: "sleeping", until: runtime.now() + (job.incomplete ? timing.wrapUp : timing.review),
+            signals: [SubmissionSettled.key(key)], checkpoint: { phase: key, attempt: 0 } };
+        }, context);
+      }),
       generate: guarded(async (task, runtime, context, job) => {
         const { mr } = await current(job, runtime.signal);
         if (await pauseDraft(task, runtime, context, mr) || !await acquireSlot(task, runtime, context)) return;
@@ -249,6 +290,7 @@ export function createWorkflow(deps: WorkflowDependencies) {
           await configure(tx, child.id, { tools: [], maxTurns: 1 });
           await child.admit(tx, { type: "input", requestId: "wrap_up", content: wrapUpPrompt,
             notify: { taskId: runtime.taskId, key: "wrap_up_answer" } });
+          (await tx.doc(Review, runtime.conversationId)).wrapUpSubmitted = true;
           return { status: "sleeping", until: runtime.now() + timing.wrapUp, signals: [SubmissionSettled.key("wrap_up_answer")],
             checkpoint: { phase: "wrap_up_answer", attempt: 0 } };
         }, context);
@@ -278,7 +320,7 @@ export function createWorkflow(deps: WorkflowDependencies) {
         const outcome = task.state.checkpoint.outcome!;
         if (job.modelConversation) {
           const child = await runtime.conversation(job.modelConversation, context);
-          if (job.incomplete || outcome === "failed" || outcome === "obsolete") await child!.abort(context, { background: !!job.incomplete });
+          if (job.incomplete || outcome === "failed" || outcome === "obsolete") await child!.abort(context, { background: true });
           else await child!.waitForIdle(context);
         }
         if (job.cwd) await environments.release(job.cwd);
@@ -296,6 +338,7 @@ export function createWorkflow(deps: WorkflowDependencies) {
     },
     abort: async (_task, runtime, context) => {
       const job = await jobOf(runtime, context);
+      if (job.modelConversation) await (await runtime.conversation(job.modelConversation, context))!.abort(context, { background: true });
       if (job.cwd) await environments.release(job.cwd);
       await workspace.remove(job.key);
       await runtime.commit(async (tx) => {
@@ -358,10 +401,41 @@ export function createWorkflow(deps: WorkflowDependencies) {
       if (job.status === "incomplete") {
         job.body = null; job.noteId = null;
       }
-      if (job.body === null) delete job.incomplete;
+      if (job.body === null) {
+        delete job.incomplete; delete job.wrapUpSubmitted;
+        // A fresh retry that fails before preparation must not continue the old transcript.
+        job.modelConversation = null;
+      }
       job.error = null; job.status = "queued";
       job.taskId = await tx.createTask(task, null, { conversationId, ownership: { kind: "conversation" } });
     }, context);
   }
-  return { task, initialize, reconcile, retry };
+  async function continueReview(harness: Harness, key: string, expectedTaskId: number, context: Context): Promise<boolean> {
+    const deployment = await harness.snapshot(Deployment, context);
+    const conversationId = deployment?.jobs[key];
+    if (!conversationId) return false;
+    const job = await harness.snapshot(Review, conversationId, context);
+    if (!job || job.taskId !== expectedTaskId) return false;
+    const previous = await harness.getTask(job.taskId!, context);
+    const candidate = await findContinuation(harness, config, job, previous?.state, context);
+    if (!candidate) return false;
+    return harness.commit(async (tx) => {
+      const record = await tx.doc(Review, conversationId);
+      if (record.taskId !== expectedTaskId || !failedReview((await tx.task(record.taskId!))?.state) ||
+          !await unchangedContinuation(tx, record, candidate)) return false;
+      const taskId = await tx.createTask(task, "continue", { conversationId, ownership: { kind: "conversation" } });
+      if (candidate.kind === "model") {
+        // A native fork preserves Pi's context while giving the new task ownership
+        // of model/tool work. The terminal predecessor cannot own its cancellation.
+        const child = await tx.forkConversation(candidate.source, candidate.at, { ownership: { kind: "task", taskId } });
+        (await tx.doc(Repositories, child.id)).repositories = candidate.restore.repositories;
+        record.modelConversation = child.id;
+      }
+      record.taskId = taskId;
+      record.error = null;
+      record.status = "queued";
+      return true;
+    }, context);
+  }
+  return { task, initialize, reconcile, retry, continueReview };
 }

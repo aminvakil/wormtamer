@@ -2,7 +2,7 @@
 
 A small, self-hosted GitLab merge request reviewer built on **Pi Durable**.
 
-Wormtamer polls configured projects, reviews ready MR revisions with Gemini, and posts one Markdown review. An optional read-only dashboard shows the queue and review history. There are no webhooks or external queues.
+Wormtamer polls configured projects, reviews ready MR revisions with Gemini, and posts one Markdown review. An optional dashboard shows the queue and review history and can continue eligible failed reviews. There are no webhooks or external queues.
 
 ## What it does
 
@@ -48,7 +48,7 @@ docker logs wormtamer
 docker exec wormtamer node /app/dist/src/main.js --config /etc/wormtamer/config.json status
 ```
 
-Status is read-only. Retrying a terminal failure or an incomplete review is a local command run **with the service stopped**, as described in [deployment](docs/deployment.md#retry-a-failed-or-incomplete-review).
+Status is read-only. The dashboard's **Continue** action resumes eligible failed reviews without starting investigation over; see [continuation semantics](docs/agents/reliability.md#manual-continuation). The separate offline retry command can start fresh investigation and must run **with the service stopped**, as described in [deployment](docs/deployment.md#retry-a-failed-or-incomplete-review).
 
 Pi Durable stores conversations and tool results. Protect the database and backups as private source data. Tools run under a separate credential-free identity but have unrestricted local shell and network capabilities; see [security](docs/agents/security.md).
 

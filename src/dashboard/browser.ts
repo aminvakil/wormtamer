@@ -9,6 +9,8 @@ const rows = element<HTMLTableSectionElement>("reviews");
 const empty = element<HTMLDivElement>("empty");
 const error = element<HTMLParagraphElement>("error");
 const connection = element<HTMLParagraphElement>("connection");
+const action = element<HTMLParagraphElement>("action");
+const continuing = new Set<string>();
 const viewButtons = document.querySelectorAll<HTMLButtonElement>("[data-view]");
 const labels: Record<DashboardReview["status"], string> = {
   queued: "Queued", waiting_ci: "Waiting for CI", reviewing: "Reviewing", wrapping_up: "Wrapping up", publishing: "Publishing",
@@ -68,8 +70,50 @@ function reviewRow(review: DashboardReview) {
   finished.append(review.endedAt === null ? text("span", "—") : time(review.endedAt));
   const result = row.insertCell();
   result.className = "result";
-  result.append(review.reviewUrl ? link("Review ↗", review.reviewUrl) : text("span", "—", "muted"));
+  if (review.reviewUrl) result.append(link("Review ↗", review.reviewUrl));
+  if (review.continueTaskId !== null) {
+    const button = text("button", continuing.has(review.key) ? "Continuing…" : "Continue", "continue-review");
+    button.type = "button";
+    button.disabled = continuing.has(review.key);
+    button.setAttribute("aria-label", `Continue ${review.project} !${review.mr} at ${review.head.slice(0, 8)}`);
+    button.addEventListener("click", () => { void continueReview(review, button); });
+    result.append(button);
+  } else if (!review.reviewUrl) result.append(text("span", "—", "muted"));
   return row;
+}
+async function continueReview(review: DashboardReview, button: HTMLButtonElement) {
+  if (continuing.has(review.key) || review.continueTaskId === null) return;
+  continuing.add(review.key);
+  const hadFocus = document.activeElement === button;
+  button.disabled = true;
+  button.textContent = "Continuing…";
+  action.hidden = true;
+  try {
+    const response = await fetch(`./api/reviews/${review.key}/continue`, {
+      method: "POST", headers: { "X-Wormtamer-Task": String(review.continueTaskId) },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) {
+      throw new Error(response.status === 409
+        ? "This review is no longer eligible to continue. Refresh to see its current state."
+        : "Could not queue continuation. Refresh before trying again.");
+    }
+    button.textContent = "Queued";
+    action.textContent = `Continuation queued for ${review.project} !${review.mr}. View Queue for progress.`;
+    action.className = "action-banner";
+  } catch (failure) {
+    button.disabled = false;
+    button.textContent = "Continue";
+    action.textContent = failure instanceof Error && failure.name === "Error" ? failure.message
+      : "Could not confirm continuation. Refresh before trying again.";
+    action.className = "error-banner";
+  } finally {
+    action.hidden = false;
+    continuing.delete(review.key);
+    if (hadFocus && (document.activeElement === button || document.activeElement === document.body)) action.focus({ preventScroll: true });
+    rendered = "";
+    await load();
+  }
 }
 function showEmpty(title: string, description: string) {
   empty.replaceChildren(text("strong", title), text("p", description));
@@ -96,9 +140,9 @@ function render() {
   );
   const priority = (review: DashboardReview) => ["reviewing", "wrapping_up", "publishing"].includes(review.status) ? 0 : terminal.has(review.status) ? 2 : 1;
   filtered.sort((a, b) => priority(a) - priority(b) || (b.endedAt ?? 0) - (a.endedAt ?? 0));
-  // Leave focused GitLab links in place during automatic refreshes.
+  // Leave focused links and action buttons in place during automatic refreshes.
   if (rows.contains(document.activeElement)) return;
-  const signature = JSON.stringify(filtered);
+  const signature = JSON.stringify([filtered, [...continuing]]);
   if (signature !== rendered) {
     rows.replaceChildren(...filtered.map(reviewRow));
     rendered = signature;

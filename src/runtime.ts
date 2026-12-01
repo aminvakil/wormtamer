@@ -24,6 +24,10 @@ export async function openReviewer(storage: Storage, models: Models, dependencie
         const data = await input.read.snapshot(Repositories, input.conversationId, ctx);
         return data?.repositories.length ? JSON.stringify(data.repositories) : undefined;
       }),
+      section("workspace_restoration", async (input, ctx) => {
+        const data = await input.read.snapshot(Repositories, input.conversationId, ctx);
+        return data?.restored ? "This workspace was rebuilt at the recorded repository revisions to continue the saved review. Previous local edits, generated files, home-directory changes, temporary files and command-output spill files were not restored. Earlier tool results describe the previous workspace." : undefined;
+      }),
     ],
   }));
   let opened: Harness | undefined;
@@ -48,6 +52,7 @@ export async function openReviewer(storage: Storage, models: Models, dependencie
     harness,
     reconcile: (ctx: Context) => workflow.reconcile(harness, ctx),
     retry: (key: string, ctx: Context) => workflow.retry(harness, key, ctx),
+    continueReview: (key: string, taskId: number, ctx: Context) => workflow.continueReview(harness, key, taskId, ctx),
     async close() {
       try { await harness.close(BACKGROUND_CONTEXT); }
       finally { await sandbox.close(); }
