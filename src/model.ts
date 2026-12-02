@@ -14,6 +14,7 @@ export function createModelAccess(config: Config) {
     baseUrl: config.gemini.base_url ? config.gemini.base_url + new URL(stock.baseUrl).pathname : stock.baseUrl,
   };
   const secrets = [config.gitlab.personal_access_token, config.gemini.api_key];
+  rejectSecrets(config.review_instructions ?? "", secrets);
   const models = createModels({
     authContext: {
       env: async (name) => name === "GEMINI_API_KEY" ? config.gemini.api_key : undefined,

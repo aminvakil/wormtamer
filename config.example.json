@@ -3,6 +3,7 @@
   "review_workspace_path": "/var/lib/wormtamer-reviews",
   "log_level": "info",
   "wait_on_ci": true,
+  "review_instructions": "",
   "gitlab": {
     "base_url": "https://gitlab.example",
     "personal_access_token": "replace-me"

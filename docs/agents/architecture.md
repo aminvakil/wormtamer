@@ -29,7 +29,7 @@ During investigation, the model receives exactly the stock `read`, `bash`, and `
 
 The [vendored pi-review prompts](../../vendor/pi-review/README.md) are exact literal values from a pinned upstream commit. The application substitutes the target branch and prepared merge-base SHA into the base-branch prompt and preserves upstream composition text. It does not add a review rubric, JSON schema, or structured findings renderer. The only follow-up prompt is for [timeout wrap-up](reliability.md#timeout-wrap-up): it requests supported findings from existing evidence, coverage limitations, and no approval verdict, without a model-facing time budget.
 
-The review prompt optionally includes the current repository's `REVIEW_GUIDELINES.md` when its root contains a `.pi` directory, using pi-review's suffix. It is read through the credential-free execution environment. The application does not load interactive Pi extensions or repository-local Pi system prompts. Separate context sections supply the working directory and repository paths/revisions, and identify a reconstructed workspace on [manual continuation](reliability.md#manual-continuation), without modifying review or tool instructions.
+The review prompt optionally includes the current repository's `REVIEW_GUIDELINES.md` when its root contains a `.pi` directory, using pi-review's suffix. It is read through the credential-free execution environment. The application does not load interactive Pi extensions or repository-local Pi system prompts. Separate context sections supply [deployment review instructions](../deployment.md#custom-review-instructions), the working directory and repository paths/revisions, and identify a reconstructed workspace on [manual continuation](reliability.md#manual-continuation), without modifying the vendored review prompts or stock tool instructions.
 
 Normal final answers are pi-review Markdown, including the verdict and non-blocking human callouts. Timeout wrap-ups retain the finding and callout format but replace the correctness verdict with an incomplete-review statement. The application accepts only a completed textual answer, checks size and configured-secret exclusion, and adds the reviewed head and a publication marker. Partial reviews also receive an application-generated incomplete-review notice; model Markdown is otherwise preserved.
 
@@ -69,6 +69,7 @@ The explicit `--config FILE` JSON file rejects unknown fields. Relative paths re
 
 - `log_level`: `debug`, `info`, `warn`, or `error`; default `info`. Logs contain operational metadata, not transcripts.
 - `wait_on_ci`: boolean; default `false`.
+- Optional `review_instructions` are documented under [deployment](../deployment.md#custom-review-instructions).
 - Optional dashboard binding is documented under [deployment](../deployment.md#dashboard).
 - `gemini.thinking_level`: Pi thinking level; default `medium`, validated against the selected model's metadata.
 - `gemini.base_url`: optional endpoint root. When supplied, the selected model's API path from Pi's Google catalog is retained; otherwise its stock Google endpoint is used. See [deployment](../deployment.md#gemini-endpoint) for endpoint requirements.

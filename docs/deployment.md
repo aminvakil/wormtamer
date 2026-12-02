@@ -12,6 +12,22 @@ Use [config.example.json](../config.example.json). Keep the real file outside ve
 
 All configured repositories are available to every review. The single repository list is not a sharing policy. Keep the GitLab URL, PAT, model configuration, CI preference, and desired project list. The optional dashboard binding is described [below](#dashboard); there are no webhook-secret or sharing fields. Unknown configuration fields fail startup. Configuration defaults are documented in [architecture](agents/architecture.md#configuration).
 
+## Custom review instructions
+
+Set the optional top-level `review_instructions` string in `config.json` to provide deployment-wide guidance to every review, such as environment limitations or team conventions. Omit it or use `""` to add no instructions. Other values must be nonblank strings without NUL characters. Use JSON `\n` escapes for multiple lines.
+
+For example, to set a team-wide review language:
+
+```json
+{
+  "review_instructions": "Write review explanations in English. Preserve identifiers and quoted source text in their original form."
+}
+```
+
+The text is supplied as a separate `review_instructions` system-context section, supplementing the unchanged upstream review prompts and repository guidelines. It is guidance, not an enforced command restriction. Keep credentials out of this field: its contents are sent to the model and retained in the private transcript.
+
+Restart the daemon after editing configuration. Subsequent model requests, including resumed reviews, manual continuations, and timeout wrap-ups, use the current instructions. Changing them does not rerun completed reviews or alter published comments.
+
 ## Gemini endpoint
 
 Leave `gemini.base_url` empty or omit it for Pi's stock Google endpoint. For an instance such as `https://gemini.example`, supply that root URL. Wormtamer retains the selected model's API path from Pi's Google catalog rather than choosing an API version. With the pinned Pi version, requests use:

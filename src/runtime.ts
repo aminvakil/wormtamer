@@ -64,6 +64,7 @@ export async function openReviewer(storage: Storage, models: Models, dependencie
       }),
     ],
     sections: [
+      section("review_instructions", () => dependencies.config.review_instructions),
       section("cwd", (input) => input.env?.cwd),
       section("repositories", async (input, ctx) => {
         const data = await input.read.snapshot(Repositories, input.conversationId, ctx);

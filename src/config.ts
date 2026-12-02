@@ -8,6 +8,7 @@ export type Config = {
   review_workspace_path: string;
   log_level: "debug" | "info" | "warn" | "error";
   wait_on_ci: boolean;
+  review_instructions?: string;
   listen_address?: { host: string; port: number };
   gitlab: { base_url: string; personal_access_token: string };
   gemini: { api_key: string; base_url?: string; model: string; thinking_level: ModelThinkingLevel };
@@ -49,7 +50,7 @@ export function containsPath(parent: string, child: string): boolean {
   return rel === "" || (!rel.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) && rel !== ".." && !isAbsolute(rel));
 }
 export function parseConfig(value: unknown, path: string): Config {
-  const c = object(value, ["database_path", "review_workspace_path", "log_level", "wait_on_ci", "listen_address", "gitlab", "gemini", "authorized_repositories"], "configuration");
+  const c = object(value, ["database_path", "review_workspace_path", "log_level", "wait_on_ci", "review_instructions", "listen_address", "gitlab", "gemini", "authorized_repositories"], "configuration");
   const gitlab = object(c.gitlab, ["base_url", "personal_access_token"], "gitlab");
   const gemini = object(c.gemini, ["api_key", "base_url", "model", "thinking_level"], "gemini");
   const repos = c.authorized_repositories;
@@ -69,6 +70,7 @@ export function parseConfig(value: unknown, path: string): Config {
   return {
     database_path: database, review_workspace_path: workspace, log_level: level as Config["log_level"],
     wait_on_ci: c.wait_on_ci === true,
+    review_instructions: c.review_instructions === undefined || c.review_instructions === "" ? undefined : required(c.review_instructions, "review_instructions"),
     listen_address: listenAddress(c.listen_address),
     gitlab: { base_url: url(gitlab.base_url, "gitlab.base_url"), personal_access_token: required(gitlab.personal_access_token, "gitlab.personal_access_token") },
     gemini: {
