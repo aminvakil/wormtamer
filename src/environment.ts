@@ -198,6 +198,7 @@ class HelperEnvironment implements ExecutionEnv {
   appendFile = this.forward("appendFile");
   truncateFile = this.forward("truncateFile");
   flushFile = this.forward("flushFile");
+  flushDir = this.forward("flushDir");
   renameFile = this.forward("renameFile");
   fileInfo = this.forward("fileInfo");
   listDir = this.forward("listDir");
