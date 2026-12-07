@@ -13,7 +13,7 @@ export async function openReviewer(storage: Storage, models: Models, dependencie
   const read = createReadTool();
   const bash = createBashTool();
   const codemode = createCodemodeExtension({ sandbox, models: false });
-  const workflow = createWorkflow({ ...dependencies, agent: { ...dependencies.agent, tools: [read, bash, ...(codemode.tools ?? [])] } });
+  const workflow = createWorkflow({ ...dependencies, agent: { ...dependencies.agent, tools: [read, bash, ...(codemode.tools ?? [])] } }, storage);
   registry.install(defineExtension({ name: "review-tools", tools: [read, bash] }));
   registry.install(codemode);
   async function logActivity(event: string, api: HookApi, ctx: Context, fields: Record<string, string | number> = {}) {
@@ -42,12 +42,14 @@ export async function openReviewer(storage: Storage, models: Models, dependencie
     hooks: [
       hook(GenerationTask, {
         beforeRequest: async (_request, api, ctx) => {
+          await workflow.beforeRequest(api, ctx);
           await logActivity("review_model_started", api, ctx);
           return undefined;
         },
         afterResponse: (message, api, ctx) => logActivity("review_model_finished", api, ctx, {
           outcome: message.stopReason === "error" || message.stopReason === "aborted" ? message.stopReason : "success",
           stopReason: message.stopReason,
+          ...(message.durationMs === undefined ? {} : { durationMs: message.durationMs }),
         }),
       }),
       hook(ToolTask, {
