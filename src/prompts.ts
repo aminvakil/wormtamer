@@ -15,6 +15,9 @@ export function reviewPrompt(baseBranch: string, mergeBaseSha: string, projectGu
   return fullPrompt;
 }
 
+export const toolWorkflowPrompt = `Batch small, independent read-only checks with tools.read/tools.bash in codemode using Promise.allSettled, rather than taking a separate model round trip for each check. For example, read related files or run independent symbol searches together. Keep dependent operations and mutations sequential; use direct read/bash for an isolated check.
+Inspect each settled result and Bash exitCode; a fulfilled promise alone does not mean the command succeeded. Summarize bulky results in JavaScript while preserving relevant evidence, file paths, and line numbers. Surface failures and truncation; narrow or read omitted output before relying on incomplete evidence.`;
+
 export const wrapUpPrompt = `Stop investigating and write an incomplete review using only evidence already gathered in this conversation. Do not call tools or request further investigation.
 Include only supported findings, using the review guidelines' finding format and final Human Reviewer Callouts (Non-Blocking) section. State the limitations of the review's coverage. Do not invent findings or claim checks that were not completed.
 For this incomplete review, replace the overall correctness verdict with "Incomplete — no approval verdict". If no qualifying findings were established, say so; do not say the code looks good or infer correctness from an absence of findings.`;

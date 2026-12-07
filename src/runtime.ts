@@ -6,6 +6,7 @@ import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import { createReadTool, createBashTool } from "@earendil-works/pi-durable/tools";
 import { createWorkflow, type WorkflowDependencies } from "./workflow.js";
 import { Repositories, Review } from "./state.js";
+import { toolWorkflowPrompt } from "./prompts.js";
 
 export async function openReviewer(storage: Storage, models: Models, dependencies: WorkflowDependencies, context: Context = BACKGROUND_CONTEXT) {
   const sandbox = new CodemodeSandbox();
@@ -66,6 +67,7 @@ export async function openReviewer(storage: Storage, models: Models, dependencie
       }),
     ],
     sections: [
+      section("review_tool_workflow", (input) => input.agent.tools.some((tool) => tool.name === "codemode") ? toolWorkflowPrompt : undefined),
       section("review_instructions", () => dependencies.config.review_instructions),
       section("cwd", (input) => input.env?.cwd),
       section("repositories", async (input, ctx) => {
