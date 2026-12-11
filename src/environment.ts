@@ -9,7 +9,7 @@ import {
 
 type OpenOperation = "openBinaryReader" | "openTextLineReader" | "openDirReader";
 type FileOperation = Exclude<keyof ExecutionEnv,
-  "id" | "cwd" | "exec" | "cleanup" | "watch" | "listFiles" | OpenOperation>;
+  "id" | "cwd" | "exec" | "cleanup" | "watch" | "listFiles" | "openFileSearch" | OpenOperation>;
 export type Invocation =
   | { op: FileOperation | OpenOperation | "exec"; args: unknown[] }
   | { handle: number; method: "info" | "read" | "scanLines" | "readLine" | "next" | "close"; args: unknown[] };
