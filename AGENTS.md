@@ -6,7 +6,7 @@ Build a minimal, self-hosted, polling-only GitLab merge request reviewer. Each d
 
 ## Constraints
 
-- Use TypeScript, Node.js, Pi Durable's SQLite backend, and Pi's Google provider for the configured Gemini endpoint.
+- Use TypeScript, Node.js, Pi Durable's SQLite backend, and an API-key chat model from Pi AI's built-in catalog.
 - Build only on public APIs; never patch or fork internals or reimplement bundled tools, prompts, truncation, or replay behavior.
 - Use the pinned upstream pi-review rubric and base-branch prompt verbatim. Do not add the former custom review rubric or JSON schema.
 - Run reconciliation, durable review work, and the optional dashboard in one daemon and one replica. Its only mutating HTTP action is continuation of eligible failed reviews. Do not add webhooks or other mutating HTTP APIs without approval.
@@ -38,7 +38,7 @@ Read only the documents relevant to the subsystem being changed.
 - Carry explicit implementation requests through local implementation and focused verification. Ask when a material scope, design, or authorization decision is unresolved; routine implementation and verification choices do not require separate approval.
 - Keep GitLab integration, model reasoning, authorization, persistence, and repository access as separate concerns.
 - Make external side effects recoverable and idempotent.
-- Follow the [compatibility baseline](docs/agents/architecture.md#compatibility-baseline). Do not investigate hypothetical Gemini-version compatibility: versions earlier than 3 are out of scope, and other compatibility work requires an explicit task or concrete failure.
+- Follow the [compatibility baseline](docs/agents/architecture.md#compatibility-baseline). Investigate compatibility only for an explicit task or a concrete failure.
 - When affected by the current change, prioritize durable admission and recovery, repository authorization, retry/publication semantics, native Pi integration, credential-free execution, subprocess cleanup, and public errors. This is a priority list, not an exhaustive verification checklist.
 - Create a task plan only for substantial work that changes architecture, security boundaries, persistent state, public contracts, or several components.
 - Do not commit or push unless explicitly requested.
