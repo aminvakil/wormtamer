@@ -1,40 +1,40 @@
-import { createModels } from "@earendil-works/pi-ai/models";
-import { googleProvider } from "@earendil-works/pi-ai/providers/google";
+import { getSupportedThinkingLevels, InMemoryCredentialStore } from "@earendil-works/pi-ai";
+import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { Config } from "./config.js";
 import { rejectSecrets } from "./safety.js";
 
-export function createModelAccess(config: Config) {
-  const google = googleProvider();
-  const stock = google.getModels().find((model) => model.id === config.gemini.model);
-  if (!stock) throw new Error("Model is not in Pi's Google catalog");
-  if (stock.thinkingLevelMap?.[config.gemini.thinking_level] === null) throw new Error("Thinking level is unsupported by the configured model");
-  // Keep Pi's API path/version; configuration changes only the endpoint root.
-  const model = {
-    ...stock,
-    baseUrl: config.gemini.base_url ? config.gemini.base_url + new URL(stock.baseUrl).pathname : stock.baseUrl,
-  };
-  const secrets = [config.gitlab.personal_access_token, config.gemini.api_key];
+export async function createModelAccess(config: Config) {
+  const settings = config.model;
+  const secrets = [config.gitlab.personal_access_token, settings.api_key];
   rejectSecrets(config.review_instructions ?? "", secrets);
-  const models = createModels({
-    authContext: {
-      env: async (name) => name === "GEMINI_API_KEY" ? config.gemini.api_key : undefined,
-      fileExists: async () => false,
-    },
+  const credentials = new InMemoryCredentialStore();
+  await credentials.modify(settings.provider, async () => ({ type: "api_key", key: settings.api_key }));
+  const models = builtinModels({
+    credentials,
+    authContext: { env: async () => undefined, fileExists: async () => false },
   });
-  // Only transport and deployment credentials are application-owned. Pi owns the Google protocol.
+  const provider = models.getProvider(settings.provider);
+  const stock = models.getModel(settings.provider, settings.id);
+  if (!provider || !stock) throw new Error("Model is not in Pi's built-in catalog for the configured provider");
+  if (!getSupportedThinkingLevels(stock).includes(settings.thinking_level)) throw new Error("Thinking level is unsupported by the configured model");
+  if (!await models.getAuth(stock)) throw new Error("Provider is not configured by the supplied API key");
+
+  // Expose only the selected model. Keep its catalog ID in Pi Durable, even for a gateway alias.
+  const model = { ...stock, baseUrl: settings.base_url ?? stock.baseUrl };
+  const requestId = settings.request_id ?? stock.id;
   const requestFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: "error" });
-  const configured: typeof google = {
-    ...google, baseUrl: model.baseUrl,
+  models.clearProviders();
+  models.setProvider({
+    ...provider, baseUrl: model.baseUrl,
     getModels: () => [model], getAllModels: () => [model],
     stream: (selected, context, options) => {
       rejectSecrets(JSON.stringify(context), secrets);
-      return google.stream(selected, context, { ...options, fetch: requestFetch } as typeof options);
+      return provider.stream({ ...selected, id: requestId }, context, { ...options, fetch: requestFetch } as typeof options);
     },
     streamSimple: (selected, context, options) => {
       rejectSecrets(JSON.stringify(context), secrets);
-      return google.streamSimple(selected, context, { ...options, fetch: requestFetch });
+      return provider.streamSimple({ ...selected, id: requestId }, context, { ...options, fetch: requestFetch });
     },
-  };
-  models.setProvider(configured);
+  });
   return models;
 }

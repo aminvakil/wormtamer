@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { dirname, resolve, relative, isAbsolute } from "node:path";
 import { isIP } from "node:net";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { MODEL_THINKING_LEVELS } from "@earendil-works/pi-ai/providers/model-schema";
 
 export type Config = {
   database_path: string;
@@ -11,7 +12,7 @@ export type Config = {
   review_instructions?: string;
   listen_address?: { host: string; port: number };
   gitlab: { base_url: string; personal_access_token: string };
-  gemini: { api_key: string; base_url?: string; model: string; thinking_level: ModelThinkingLevel };
+  model: { provider: string; id: string; api_key: string; base_url?: string; request_id?: string; thinking_level: ModelThinkingLevel };
   authorized_repositories: string[];
 };
 
@@ -50,17 +51,17 @@ export function containsPath(parent: string, child: string): boolean {
   return rel === "" || (!rel.startsWith(`..${process.platform === "win32" ? "\\" : "/"}`) && rel !== ".." && !isAbsolute(rel));
 }
 export function parseConfig(value: unknown, path: string): Config {
-  const c = object(value, ["database_path", "review_workspace_path", "log_level", "wait_on_ci", "review_instructions", "listen_address", "gitlab", "gemini", "authorized_repositories"], "configuration");
+  const c = object(value, ["database_path", "review_workspace_path", "log_level", "wait_on_ci", "review_instructions", "listen_address", "gitlab", "model", "authorized_repositories"], "configuration");
   const gitlab = object(c.gitlab, ["base_url", "personal_access_token"], "gitlab");
-  const gemini = object(c.gemini, ["api_key", "base_url", "model", "thinking_level"], "gemini");
+  const model = object(c.model, ["provider", "id", "api_key", "base_url", "request_id", "thinking_level"], "model");
   const repos = c.authorized_repositories;
   if (!Array.isArray(repos) || !repos.length || repos.some((p) => typeof p !== "string" || !/^[\w.-]+(?:\/[\w.-]+)+$/.test(p) || p.split("/").some((s: string) => s === "." || s === "..")) || new Set(repos).size !== repos.length) {
     throw new Error("Invalid authorized_repositories");
   }
   const level = c.log_level === undefined ? "info" : c.log_level;
   if (!["debug", "info", "warn", "error"].includes(level as string)) throw new Error("Invalid log_level");
-  const thinking = gemini.thinking_level === undefined ? "medium" : gemini.thinking_level;
-  if (!["off", "minimal", "low", "medium", "high", "xhigh", "max"].includes(thinking as string)) throw new Error("Invalid gemini.thinking_level");
+  const thinking = model.thinking_level === undefined ? "medium" : MODEL_THINKING_LEVELS.find((level) => level === model.thinking_level);
+  if (!thinking) throw new Error("Invalid model.thinking_level");
   if (c.wait_on_ci !== undefined && typeof c.wait_on_ci !== "boolean") throw new Error("Invalid wait_on_ci");
   const database = resolve(dirname(path), required(c.database_path, "database_path"));
   const workspace = resolve(dirname(path), required(c.review_workspace_path, "review_workspace_path"));
@@ -73,10 +74,11 @@ export function parseConfig(value: unknown, path: string): Config {
     review_instructions: c.review_instructions === undefined || c.review_instructions === "" ? undefined : required(c.review_instructions, "review_instructions"),
     listen_address: listenAddress(c.listen_address),
     gitlab: { base_url: url(gitlab.base_url, "gitlab.base_url"), personal_access_token: required(gitlab.personal_access_token, "gitlab.personal_access_token") },
-    gemini: {
-      api_key: required(gemini.api_key, "gemini.api_key"), model: required(gemini.model, "gemini.model"),
-      thinking_level: thinking as ModelThinkingLevel,
-      ...(gemini.base_url === undefined || gemini.base_url === "" ? {} : { base_url: url(gemini.base_url, "gemini.base_url") }),
+    model: {
+      provider: required(model.provider, "model.provider"), id: required(model.id, "model.id"),
+      api_key: required(model.api_key, "model.api_key"), thinking_level: thinking,
+      ...(model.base_url === undefined || model.base_url === "" ? {} : { base_url: url(model.base_url, "model.base_url") }),
+      ...(model.request_id === undefined ? {} : { request_id: required(model.request_id, "model.request_id") }),
     },
     authorized_repositories: repos as string[],
   };

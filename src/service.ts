@@ -20,12 +20,12 @@ async function run() {
   const log: Log = (level, event, fields = {}) => {
     if (levels[level] >= levels[config.log_level]) process.stderr.write(JSON.stringify({ time: new Date().toISOString(), level, event, ...fields }) + "\n");
   };
-  const models = createModelAccess(config);
+  const models = await createModelAccess(config);
   const environments = new EnvironmentPool();
   const reviewer = await openReviewer(await openNodeSqliteStorage(config.database_path), models, {
     config, gitlab: new GitLab({ baseURL: config.gitlab.base_url, token: config.gitlab.personal_access_token }),
     workspace: new Workspace({ root: config.review_workspace_path, gitlabBaseURL: config.gitlab.base_url, gitlabToken: config.gitlab.personal_access_token }),
-    environments, agent: { model: { provider: "google", modelId: config.gemini.model }, thinkingLevel: config.gemini.thinking_level }, log,
+    environments, agent: { model: { provider: config.model.provider, modelId: config.model.id }, thinkingLevel: config.model.thinking_level }, log,
   });
   const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
   const stop = () => cancel();

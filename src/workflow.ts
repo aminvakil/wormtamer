@@ -35,7 +35,7 @@ export function createWorkflow(deps: WorkflowDependencies, storage: Storage) {
   const { config, gitlab, workspace, environments, log } = deps;
   const timing = { ci: 60_000, slot: 5_000, retry: 5_000, review: 10 * 60_000, answerPoll: 5_000, wrapUp: 2 * 60_000 };
   const requests = createRequestTiming(storage);
-  const secrets = [config.gitlab.personal_access_token, config.gemini.api_key];
+  const secrets = [config.gitlab.personal_access_token, config.model.api_key];
   const jobOf = async (runtime: Runtime, context: Context) => {
     const job = await runtime.snapshot(Review, runtime.conversationId, context);
     if (!job) throw new ReviewError("review_state_missing");

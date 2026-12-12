@@ -14,7 +14,7 @@ Credentials are not placed in model instructions, repository URLs, command argum
 
 Pi Durable persists prompts, responses, tool results, and its own diagnostics. Protect the database, review workspaces, and backups as sensitive source-bearing data. The service's structured logs contain operational identifiers and bounded failure categories, not model/tool transcripts or credentials. Debug increases operational detail; it does not dump model content.
 
-The configured Gemini endpoint is trusted with private review content and the model API key. Pi's stock Google provider handles the native protocol; the application supplies credentials and a redirect-rejecting transport through public provider APIs. GitLab API requests also reject redirects, bound response size/time, and omit response bodies from reported errors. Plain HTTP is allowed only as an operator-managed local-network choice.
+The configured model endpoint is trusted with private review content and the model API key. The application exposes only the selected model to Pi Durable. It supplies the key through Pi's provider-scoped in-memory credential store, disables ambient credential lookup in Pi's auth context, and passes a redirect-rejecting HTTP transport to the provider. GitLab API requests also reject redirects, bound response size/time, and omit response bodies from reported errors. Plain HTTP is allowed only as an operator-managed local-network choice.
 
 ## Dashboard access
 

@@ -19,7 +19,7 @@ The application owns GitLab integration, configuration, repository preparation, 
 - Node.js 24+ and TypeScript, shipped as one OCI image.
 - `@earendil-works/pi-durable`, `pi-ai`, `pi-codemode`, and `chord`.
 - Pi Durable's stock Node SQLite adapter, with its WAL and `synchronous=NORMAL` defaults.
-- Pi's Google provider, using its bundled model metadata and native Gemini protocol.
+- Pi AI's built-in catalog and the selected provider's native protocol and model metadata.
 
 Use only public upstream APIs. Do not patch, fork, or alter Pi Durable internals, tools, descriptions, replay policies, truncation, or codemode instructions.
 
@@ -61,19 +61,19 @@ The listener starts only for the daemon's run command, before review execution r
 
 ## Compatibility baseline
 
-GitLab 17+ and Gemini 3+ are the supported deployment baseline. Do not add hypothetical compatibility work for older models or servers. Pi's catalog must contain the configured model and support its requested thinking level.
+Use GitLab 17+ and an API-key chat model in the pinned Pi AI catalog. For Gemini, the baseline is version 3 or later. Do not add hypothetical compatibility work for older models or servers.
 
 Pi Durable is experimental; persisted-state compatibility across releases is not guaranteed. There is no migration path from previous Wormtamer implementations.
 
 ## Configuration
 
-The explicit `--config FILE` JSON file rejects unknown fields. Relative paths resolve from its directory. Required values are the database path, review-workspace path, GitLab URL/token, model name/key, and nonempty unique repository list.
+The explicit `--config FILE` JSON file rejects unknown fields. Relative paths resolve from its directory. Required values are the database path, review-workspace path, GitLab URL/token, `model.provider`, `model.id`, `model.api_key`, and a nonempty unique repository list.
 
 - `log_level`: `debug`, `info`, `warn`, or `error`; default `info`. Logs contain operational metadata, not transcripts.
 - `wait_on_ci`: boolean; default `false`.
 - Optional `review_instructions` are documented under [deployment](../deployment.md#custom-review-instructions).
 - Optional dashboard binding is documented under [deployment](../deployment.md#dashboard).
-- `gemini.thinking_level`: Pi thinking level; default `medium`, validated against the selected model's metadata.
-- `gemini.base_url`: optional endpoint root. When supplied, the selected model's API path from Pi's Google catalog is retained; otherwise its stock Google endpoint is used. See [deployment](../deployment.md#gemini-endpoint) for endpoint requirements.
+- `model.thinking_level`: defaults to `medium`. Pi determines the supported levels for the selected catalog model.
+- Pi Durable records the catalog provider and ID. The optional [endpoint and request ID overrides](../deployment.md#model-endpoints) do not change that selection.
 
 URLs must be HTTP(S), without embedded credentials, query, or fragment. HTTPS is recommended. The local API endpoint, network, and storage are operator-managed. See [deployment](../deployment.md) for commands and filesystem permissions, and [reliability](reliability.md) for scheduling/publication semantics.

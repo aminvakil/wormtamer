@@ -8,10 +8,11 @@
     "base_url": "https://gitlab.example",
     "personal_access_token": "replace-me"
   },
-  "gemini": {
+  "model": {
+    "provider": "openai",
+    "id": "gpt-6-luna",
     "api_key": "replace-me",
     "base_url": "",
-    "model": "replace-me",
     "thinking_level": "medium"
   },
   "authorized_repositories": [

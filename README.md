@@ -2,7 +2,7 @@
 
 A small, self-hosted GitLab merge request reviewer built on **Pi Durable**.
 
-Wormtamer polls configured projects, reviews ready MR revisions with Gemini, and posts one Markdown review. An optional dashboard shows the queue and review history and can continue eligible failed reviews. There are no webhooks or external queues.
+Wormtamer polls configured projects, reviews ready MR revisions with a configured Pi model, and posts one Markdown review. An optional dashboard shows the queue and review history and can continue eligible failed reviews. There are no webhooks or external queues.
 
 ## What it does
 
@@ -18,9 +18,9 @@ Automatic lesson extraction is [deferred](docs/plans/automatic-review-lessons.md
 
 ## Configure and run
 
-Requirements: Docker, a GitLab 17+ bot PAT with `api` scope and Reporter access to each configured repository, and a Gemini API key. The configured model must be available in Pi's Google catalog and support the configured thinking level.
+Requirements: Docker, a GitLab 17+ bot PAT with `api` scope and Reporter access to each configured repository, and an API key for a chat model in Pi's built-in catalog.
 
-1. Copy `config.example.json` to a private configuration file and replace credentials, model name, GitLab URL, and repository paths.
+1. Copy `config.example.json` to a private configuration file and set the credentials, provider and model ID, GitLab URL, and repository paths.
 2. Make that file readable by the service; do not put real credentials in version control.
 3. Run one container with separate persistent state and review-workspace volumes:
 
@@ -37,7 +37,7 @@ docker run --detach \
 
 The default deployment needs no published ports. `compose.yml` provides the same deployment with a local `config.json` mount.
 
-For `gemini.base_url`, use the endpoint root (for example `https://gemini.example`), not an OpenAI-compatible URL. See [deployment](docs/deployment.md) for Pi's native Gemini endpoint requirements, permissions, startup setup, operations, and backups.
+See [model endpoints](docs/deployment.md#model-endpoints) for provider API paths, gateway aliases, and configuration changes. The [deployment guide](docs/deployment.md) also covers permissions, startup setup, operations, and backups.
 
 ## Observe
 

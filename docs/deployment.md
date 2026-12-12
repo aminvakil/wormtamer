@@ -28,18 +28,15 @@ The text is supplied as a separate `review_instructions` system-context section,
 
 Restart the daemon after editing configuration. Subsequent model requests, including resumed reviews, manual continuations, and timeout wrap-ups, use the current instructions. Changing them does not rerun completed reviews or alter published comments.
 
-## Gemini endpoint
+## Model endpoints
 
-Leave `gemini.base_url` empty or omit it for Pi's stock Google endpoint. For an instance such as `https://gemini.example`, supply that root URL. Wormtamer retains the selected model's API path from Pi's Google catalog rather than choosing an API version. With the pinned Pi version, requests use:
+Set `model.provider` and `model.id` to an API-key chat model in Pi's built-in catalog. Omit `base_url` or leave it empty for the stock endpoint. For a gateway, supply the **full API base URL**, including its version path but not the operation (such as `/responses`). The endpoint must support the selected provider's streaming, tool calls/results, and thinking configuration.
 
-```text
-POST /v1beta/models/gemini-3.8-flash:streamGenerateContent?alt=sse
-x-goog-api-key: <configured key>
-```
+If the gateway names the same model differently, set `model.request_id` to its exact alias (for example, `review-model`). Otherwise, omit it. An alias does not switch protocols or supply new model metadata. Use HTTPS unless transport is confined to a suitable private network; the endpoint receives private repository content.
 
-The endpoint must support native Gemini SSE streaming, function calls/results, thinking configuration, and Pi's request/response protocol. An OpenAI-compatible endpoint is not sufficient. The model must exist in Pi's Google catalog. No custom provider abstraction or protocol fallback is provided.
+**Upgrading a Gemini deployment:** replace the top-level `gemini` section with `model`, set `provider` to `google`, and rename the inner `model` field to `id`. Keep the key and thinking level. For a custom endpoint, include the API version path from Pi’s catalog in `base_url` instead of supplying just the root URL. The old configuration is rejected.
 
-The endpoint receives private repository content. Use HTTPS unless transport is confined to a suitable private network; redirects are rejected.
+Finish active reviews before switching provider or catalog ID: unfinished Pi generations resume with their stored model reference. Recreate the service after changing the mounted configuration.
 
 ## Run
 
