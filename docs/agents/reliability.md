@@ -14,7 +14,9 @@ When `wait_on_ci` is enabled, only a successful pipeline associated with the cur
 
 CI waiting does not occupy the deployment's active-review slot or consume the GitLab retry budget. Every check refreshes pipeline selection, so a successful replacement pipeline on the same head unblocks the same review. With CI waiting disabled, the application makes no CI eligibility checks.
 
-A single durable slot permits one repository-preparation/model review at a time, including timeout finalization. Other ready tasks sleep and retry the slot. Retry backoffs release it, and preparation/generation reacquire it before doing work. A terminal task cannot strand the slot indefinitely: the next contender can reclaim it. Publication retries with a stored result do not need another model run.
+A single durable slot permits one repository-preparation/model review at a time, including timeout finalization. Ready tasks waiting for the slot check only local Pi state every five seconds. A terminal holder's slot can be reclaimed. Draft, CI, patch-ID and retry waits release the slot. Publication with a stored result needs neither the slot nor another model run.
+
+Only a task that acquires the slot in `wait_slot` returns to `gate` to repeat all applicable eligibility checks. When preparation or submission resumes after a draft wait or retry backoff, it reacquires the slot and revalidates the repository and the MR's head, open state and draft status, but does not repeat CI or patch-equivalence checks.
 
 ## Patch equivalence
 
