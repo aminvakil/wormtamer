@@ -25,7 +25,7 @@ async function run() {
   const reviewer = await openReviewer(await openNodeSqliteStorage(config.database_path), models, {
     config, gitlab: new GitLab({ baseURL: config.gitlab.base_url, token: config.gitlab.personal_access_token }),
     workspace: new Workspace({ root: config.review_workspace_path, gitlabBaseURL: config.gitlab.base_url, gitlabToken: config.gitlab.personal_access_token }),
-    environments, agent: { model: { provider: config.model.provider, modelId: config.model.id }, thinkingLevel: config.model.thinking_level }, log,
+    environments, log,
   });
   const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
   const stop = () => cancel();

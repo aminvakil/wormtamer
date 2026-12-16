@@ -11,12 +11,10 @@ import { toolWorkflowPrompt } from "./prompts.js";
 export async function openReviewer(storage: Storage, models: Models, dependencies: WorkflowDependencies, context: Context = BACKGROUND_CONTEXT) {
   const sandbox = new CodemodeSandbox();
   const registry = createRegistry();
-  const read = createReadTool();
-  const bash = createBashTool();
-  const codemode = createCodemodeExtension({ sandbox, models: false });
-  const workflow = createWorkflow({ ...dependencies, agent: { ...dependencies.agent, tools: [read, bash, ...(codemode.tools ?? [])] } }, storage);
-  registry.install(defineExtension({ name: "review-tools", tools: [read, bash] }));
-  registry.install(codemode);
+  // Pi enables the installed tools by default. Wrap-up opts out with tools: [].
+  registry.install(defineExtension({ name: "review-tools", tools: [createReadTool(), createBashTool()] }));
+  registry.install(createCodemodeExtension({ sandbox, models: false }));
+  const workflow = createWorkflow(dependencies, storage);
   async function logActivity(event: string, api: HookApi, ctx: Context, fields: Record<string, string | number> = {}) {
     if (dependencies.config.log_level !== "debug") return;
     try {
