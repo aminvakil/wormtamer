@@ -17,7 +17,7 @@ The application owns GitLab integration, configuration, repository preparation, 
 ## Stack
 
 - Node.js 24+ and TypeScript, shipped as one OCI image.
-- `@earendil-works/pi-durable`, `pi-ai`, `pi-codemode`, and `chord`.
+- `@earendil-works/pi-durable`, `pi-ai`, `pi-codemode`, `pi-env`, and `chord`.
 - Pi Durable's stock Node SQLite adapter, with its WAL and `synchronous=NORMAL` defaults.
 - Pi AI's built-in catalog and the selected provider's native protocol and model metadata.
 

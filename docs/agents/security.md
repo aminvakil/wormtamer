@@ -28,7 +28,9 @@ Continuation requires a POST with a non-simple task-identity header; the server 
 
 The credential-holding service runs as root so that it can prepare private files and launch helpers as UID/GID `65532`. The model never receives a root shell. Do not run the service and review tools under the same identity.
 
-Pi Durable's built-in read, Bash, and codemode implementations and prompts are unchanged. An application-owned public `ExecutionEnv` adapter forwards filesystem/shell operations over IPC to stock `NodeExecutionEnv` in a credential-free helper. The parent never opens a model-selected file. The helper receives only `PATH`, `HOME`, `TMPDIR`, and locale settings, with no inherited service environment or credential-bearing descriptors. Native read handles, command streaming, cancellation, output truncation, spills, and error behavior remain upstream-owned.
+Pi Durable's built-in read, Bash, and codemode implementations and prompts are unchanged. Pi's `RemoteExecutionEnv` sends filesystem and shell operations over local pipes to the bundled `pi-env` helper, without SSH or a network listener. `LocalExecutionEnv` would run those operations in the service itself. The service never opens a model-selected file.
+
+On each start or reconnect, `env -i` clears the service environment and `setpriv` drops supplementary groups and switches to the review identity before executing the helper. It receives only `PATH`, `LANG`, and the review's `HOME` and `TMPDIR`, with no credential-bearing descriptors. Pi owns file handles, streaming, cancellation, truncation, and output spills.
 
 Codemode runs through Pi's stock QuickJS implementation and can compose only the registered read/Bash tools. The application adds no model-facing GitLab or state-administration capability. Filesystem access to its typed documents and credentials depends on the operator-managed permissions described above.
 

@@ -53,7 +53,7 @@ docker run --detach \
 
 Alternatively use `docker compose up -d` with the supplied Compose file and a protected `config.json`. The default deployment publishes no ports. If enabling the dashboard, configure port publishing or routing yourself; none is added by the supplied Compose file. Container/process supervision and structured logs provide operational visibility.
 
-The Linux image includes Node.js, Bash, Git, CA certificates, curl, ripgrep, fd, Python, and util-linux (`flock`). Build locally with `docker build -t wormtamer .` when a Docker daemon is available. CI builds the image and checks production UID separation and service startup/shutdown inside it.
+The bundled `pi-env` helper supports Linux x86-64 and ARM64. The image includes Node.js, Bash, Git, CA certificates, curl, ripgrep, fd, Python, and util-linux (`flock` and `setpriv`). Build locally with `docker build -t wormtamer .` when a Docker daemon is available.
 
 Keep both volumes persistent, including the workspace volume. A restart resumes unfinished Pi tasks and conversations; it must not delete the files those tools were using. Never start another writer against the same state or workspace volumes.
 
