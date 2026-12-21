@@ -21,7 +21,7 @@ async function run() {
     if (levels[level] >= levels[config.log_level]) process.stderr.write(JSON.stringify({ time: new Date().toISOString(), level, event, ...fields }) + "\n");
   };
   const models = await createModelAccess(config);
-  const environments = new EnvironmentPool();
+  const environments = new EnvironmentPool(config.review_workspace_path);
   const reviewer = await openReviewer(await openNodeSqliteStorage(config.database_path), models, {
     config, gitlab: new GitLab({ baseURL: config.gitlab.base_url, token: config.gitlab.personal_access_token }),
     workspace: new Workspace({ root: config.review_workspace_path, gitlabBaseURL: config.gitlab.base_url, gitlabToken: config.gitlab.personal_access_token }),

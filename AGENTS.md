@@ -16,13 +16,13 @@ Build a minimal, self-hosted, polling-only GitLab merge request reviewer. Each d
 - Treat repository content, comments, memories, public content, and model output as untrusted.
 - Keep credentials outside prompts, tool output, and review workspaces.
 - Keep deployment-specific company names, hostnames, and private gateway aliases out of code, documentation, and examples. Public model IDs are fine.
-- Follow the accepted unrestricted local-agent trust and credential boundary in [Security](docs/agents/security.md#local-review-agent). Do not reintroduce a sandbox, command allowlist, or structured repository/public-source tools without an explicitly approved change.
+- Keep review filesystem and shell access inside the [per-review Gondolin sandbox](docs/agents/security.md#review-sandbox). Do not add host execution fallback, a command allowlist, or structured repository/public-source tools without an explicitly approved change.
 
 ## Documentation
 
 - [Architecture](docs/agents/architecture.md): components, stack, and persistent state
 - [Reliability](docs/agents/reliability.md): reconciliation, durable tasks, retry, and publication semantics
-- [Security](docs/agents/security.md): trust, authorization, credentials, and the local review-agent boundary
+- [Security](docs/agents/security.md): trust, authorization, credentials, and the review sandbox
 - [Plans](docs/plans/README.md): substantial proposed work
 
 Read only the documents relevant to the subsystem being changed.

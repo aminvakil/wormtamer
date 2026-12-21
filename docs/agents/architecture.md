@@ -7,8 +7,8 @@ One deployment serves one team through one TypeScript daemon and one writable Pi
 ```text
 GitLab reconciliation → Pi Durable review task
                          ├─ CI eligibility / durable waiting
-                         ├─ private Git preparation → shared review workspace
-                         ├─ Pi agent → stock read, bash, codemode
+                         ├─ private Git preparation → per-review workspace
+                         ├─ Pi agent → stock read, bash, codemode → review VM
                          └─ result checkpoint → GitLab publication
 ```
 
@@ -18,6 +18,7 @@ The application owns GitLab integration, configuration, repository preparation, 
 
 - Node.js 24+ and TypeScript, shipped as one OCI image.
 - `@earendil-works/pi-durable`, `pi-ai`, `pi-codemode`, `pi-env`, and `chord`.
+- Gondolin 0.15.0 with a bundled Alpine guest for [review isolation](security.md#review-sandbox).
 - Pi Durable's stock Node SQLite adapter, with its WAL and `synchronous=NORMAL` defaults.
 - Pi AI's built-in catalog and the selected provider's native protocol and model metadata.
 
@@ -39,7 +40,7 @@ Normal final answers are pi-review Markdown, including the verdict and non-block
 
 Trusted preparation fetches complete branch histories. The current checkout is detached at the verified MR ref head; the others are detached at their default-branch heads. It computes the target merge base before handoff. Repository contexts identify their initial revisions; the agent may subsequently mutate its working trees with ordinary Bash.
 
-Unfinished review roots, home directories, and command-output files survive service restart. Finished review roots are removed. There is no cross-review repository cache. See [security](security.md#local-review-agent) for credentialed staging and execution identities.
+Unfinished review roots, home directories, and command-output files survive service restart. Finished review roots are removed. There is no cross-review repository cache. See [security](security.md#review-sandbox) for credentialed staging and execution identities.
 
 ## State
 

@@ -2,7 +2,7 @@
 
 ## Trust and authorization
 
-Each installation serves one team. Repository contents, review guidelines, model output, public content, and tool results are untrusted evidence. Unrestricted model-directed shell execution is intentional; prompt injection is not prevented by a command filter.
+Each installation serves one team. Repository contents, review guidelines, model output, public content, and tool results are untrusted evidence. The model can run arbitrary commands inside its review VM. Isolation does not prevent prompt injection.
 
 The configured project list bounds trusted GitLab discovery and preparation. Every listed repository is available in every review by default, without sharing controls. Trusted operations verify exact project paths and numeric identities. The PAT must have `api` scope and Reporter access to each project; administrator access is unnecessary.
 
@@ -18,27 +18,23 @@ The configured model endpoint is trusted with private review content and the mod
 
 ## Dashboard access
 
-The optional dashboard has no built-in authentication or TLS. Anyone who can reach it is authorized to continue eligible failed reviews, potentially spending model quota and publishing GitLab comments. The operator chooses its listening address and is responsible for network exposure, access controls, and transport protection, including container port publishing. Loopback is a binding choice, not an authorization boundary against local review tools, which retain network access.
+The optional dashboard has no built-in authentication or TLS. Anyone who can reach it is authorized to continue eligible failed reviews, potentially spending model quota and publishing GitLab comments. The operator chooses its listening address and is responsible for network exposure, access controls, and transport protection, including container port publishing.
 
 Anyone able to reach the listener can read repository/MR identifiers, commit SHAs, review/task statuses, task timestamps, bounded failure categories, and GitLab links. Treat that metadata as private. The dashboard exposes no configuration, review text, transcripts, raw task errors, or filesystem browsing. Its only state-changing action is [failed-review continuation](reliability.md#manual-continuation). Untrusted display values are inserted as text, and review content is viewed on GitLab rather than rendered locally.
 
-Continuation requires a POST with a non-simple task-identity header; the server serves no CORS permissions and rejects cross-origin/site browser requests. These checks prevent drive-by browser submissions, not direct access by network clients. Reverse proxies must preserve the public Host header. The review identity has network access and can reach an exposed dashboard too; this is part of the accepted reachability-based authorization boundary.
+Continuation requires a POST with a non-simple task-identity header; the server serves no CORS permissions and rejects cross-origin/site browser requests. These checks prevent drive-by browser submissions, not direct access by network clients. Reverse proxies must preserve the public Host header. A dashboard exposed on a public address may be reachable from review VMs too.
 
-## Local review agent
+## Review sandbox
 
-The credential-holding service runs as root so that it can prepare private files and launch helpers as UID/GID `65532`. The model never receives a root shell. Do not run the service and review tools under the same identity.
+The service prepares repositories, calls the model and publishes to GitLab outside the VM. Pi Durable's stock read and Bash tools use `RemoteExecutionEnv` over a binary `Connection` to the bundled `pi-env` inside the guest. The same connection reads repository guidelines. Codemode runs in Pi's stock QuickJS runtime and can compose only the registered tools. The service never runs a model-selected command or opens a model-selected file itself. There is no fallback to host tools.
 
-Pi Durable's built-in read, Bash, and codemode implementations and prompts are unchanged. Pi's `RemoteExecutionEnv` sends filesystem and shell operations over local pipes to the bundled `pi-env` helper, without SSH or a network listener. `LocalExecutionEnv` would run those operations in the service itself. The service never opens a model-selected file.
+Trusted Git processes prepare every configured repository under a root-owned mode-0700 staging directory. Authentication is a transient environment HTTP header. System/global Git configuration, helpers, hooks, prompts and redirects are disabled for setup. All credentialed process groups finish before the service validates retained configuration, transfers ownership without following symlinks and atomically renames the completed tree. A restarted preparation never authenticates inside a previously exposed tree.
 
-On each start or reconnect, `env -i` clears the service environment and `setpriv` drops supplementary groups and switches to the review identity before executing the helper. It receives only `PATH`, `LANG`, and the review's `HOME` and `TMPDIR`, with no credential-bearing descriptors. Pi owns file handles, streaming, cancellation, truncation, and output spills.
+Each investigation gets its own Gondolin VM. The only host directory mounted through Gondolin's native filesystem is that review's completed root, read-write at the same absolute path. It includes all its checkouts, Git metadata, `.home` and `.tmp`. The parent, staging, other reviews, service configuration and database are not mounted. The guest can modify its files and run as root **inside the VM**. Git trusts repositories beneath the mount despite the different host owner.
 
-Codemode runs through Pi's stock QuickJS implementation and can compose only the registered read/Bash tools. The application adds no model-facing GitLab or state-administration capability. Filesystem access to its typed documents and credentials depends on the operator-managed permissions described above.
+The service runs as root in the container. It clears the environment and drops supplementary groups before running Gondolin's native daemon and its selected VM backend as UID/GID `65532`. Host cleanup of exposed contents also runs as that identity; root removes only the empty directory. Recursive deletion as root is confined to never-exposed staging. Keep credentials and state inaccessible to UID `65532`. Trust the guest build, Gondolin and the hypervisor; do not rely on software emulation alone to contain a hostile guest. Resource exhaustion and hypervisor vulnerabilities remain deployment risks.
 
-Before model execution, trusted Git processes prepare all repositories beneath a root-owned mode-0700 staging directory. Authentication is a transient environment HTTP header. Global/system Git configuration, helpers, hooks, prompts, and redirects are disabled for setup. All credentialed process groups finish before retained configuration is validated and ownership is transferred without following repository symlinks. The complete root is atomically exposed to the helper identity. A restarted preparation rebuilds only its own destination and never authenticates inside a previously exposed tree.
-
-After handoff, repositories and Git metadata are mutable. Read accepts absolute paths, and Bash has ordinary filesystem mutation, process creation, and network access. There is no application sandbox, path confinement, command allowlist, permission UI, or network broker. Deliberately detached processes may survive native process-group cleanup; filesystem capacity and optional deployment-level restrictions are operator concerns.
-
-Workspaces survive interruption so stock durable tools can resume against the same files. Closing a helper does not delete its home, temporary files, or workspace. Cleanup of a finished review deletes tool-mutable contents under the same credential-free UID; root only removes the empty top-level directory. Recursive root deletion is reserved for never-exposed private staging, so a surviving tool cannot redirect privileged deletion through a symlink race.
+Gondolin mediates public HTTP(S) by default, including TLS interception, and blocks internal addresses and arbitrary TCP/UDP egress. No SSH credentials, port forwards or internal-host exceptions are configured. **A review can send private repository data to public services.** This sandbox does not enforce confidentiality against exfiltration. See [deployment](../deployment.md#review-vms) for runtime requirements.
 
 ## Publication
 

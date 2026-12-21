@@ -9,6 +9,7 @@ Wormtamer polls configured projects, reviews ready MR revisions with a configure
 - Reconciles open, non-draft MRs at startup and every five minutes after a scan.
 - Optionally waits for successful CI, without blocking other eligible reviews.
 - Gives every review access to every configured repository, with the current repository checked out at the exact MR head.
+- Runs filesystem and shell operations in a separate [Gondolin VM per review](docs/deployment.md#review-vms), including on hosts without nested virtualization.
 - Uses Pi Durable's unmodified `read`, `bash`, and `codemode` tools and their supplied instructions.
 - Uses the [pi-review rubric and base-branch prompt verbatim](vendor/pi-review/README.md), including its verdict and human-reviewer callouts.
 - Resumes agent work and durable waits from SQLite after restart; retains unfinished workspaces.
@@ -50,7 +51,7 @@ docker exec wormtamer node /app/dist/src/main.js --config /etc/wormtamer/config.
 
 Status is read-only. The dashboard's **Continue** action resumes eligible failed reviews without starting investigation over; see [continuation semantics](docs/agents/reliability.md#manual-continuation). The separate offline retry command can start fresh investigation and must run **with the service stopped**, as described in [deployment](docs/deployment.md#retry-a-failed-or-incomplete-review).
 
-Pi Durable stores conversations and tool results. Protect the database and backups as private source data. Tools run under a separate credential-free identity but have unrestricted local shell and network capabilities; see [security](docs/agents/security.md).
+Pi Durable stores conversations and tool results. Protect the database and backups as private source data. Review tools have a shell inside the guest and can send data to public HTTP(S) endpoints. See [security](docs/agents/security.md#review-sandbox).
 
 ## Development
 

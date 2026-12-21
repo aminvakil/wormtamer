@@ -9,7 +9,7 @@ import { containsPath, loadConfig, type Config } from "./config.js";
 import { Deployment, Review } from "./state.js";
 
 async function preparePaths(config: Config, configPath: string) {
-  if (process.getuid?.() !== 0) throw new Error("Run the service in its container: it needs UID 0 to launch credential-free UID 65532 tools");
+  if (process.getuid?.() !== 0) throw new Error("Run the service in its container: it needs UID 0 to launch review VMs as UID 65532");
   const state = dirname(config.database_path);
   await mkdir(state, { recursive: true, mode: 0o700 });
   const created = await mkdir(config.review_workspace_path, { recursive: true, mode: 0o711 });

@@ -174,6 +174,7 @@ export function createWorkflow(deps: WorkflowDependencies, storage: Storage) {
     if (startingWrapUp) {
       // Only the transition to wrap-up interrupts the child, never a continuation.
       await child.abort(context, { background: true });
+      await environments.release(job.cwd!);
       rejectSecrets(wrapUpPrompt, secrets);
       request = { type: "input", requestId: "wrap_up", content: wrapUpPrompt };
     } else if (task.input === "continue") {
@@ -297,7 +298,7 @@ export function createWorkflow(deps: WorkflowDependencies, storage: Storage) {
         }
         const projects: Project[] = [];
         for (const path of config.authorized_repositories) projects.push(await gitlab.project(path, runtime.signal));
-        if (restore) await environments.release(restore.cwd);
+        if (job.cwd) await environments.release(job.cwd);
         const prepared = await workspace.prepare(job.key, project, mr, projects, runtime.signal, restore);
         await runtime.commit(async (tx) => {
           const childId = restore ? job.modelConversation!
@@ -327,6 +328,8 @@ export function createWorkflow(deps: WorkflowDependencies, storage: Storage) {
       wrap_up: submit,
       wrap_up_answer: answer,
       publish: guarded(async (task, runtime, context, job) => {
+        // Never keep a VM running through draft waits or publication retries.
+        if (job.cwd) await environments.release(job.cwd);
         const { project, mr } = await current(job, runtime.signal);
         if (mr.draft) return pause(runtime, context, task.state.checkpoint, "publishing");
         const mark = await marker(job, runtime, context);

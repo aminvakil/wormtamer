@@ -4,11 +4,11 @@ Run one container and one writable Pi Durable harness per installation. Start wi
 
 ## Configuration and permissions
 
-Use [config.example.json](../config.example.json). Keep the real file outside version control, readable by the service, and mount it read-only at `/etc/wormtamer/config.json`. The service runs as root to prepare private state and launch credential-free UID/GID `65532` review helpers. Startup file checks and operator-managed filesystem protection are described in [security](agents/security.md#credentials-and-application-state).
+Use [config.example.json](../config.example.json). Keep the real file outside version control, readable by the service, and mount it read-only at `/etc/wormtamer/config.json`. The service runs as root to prepare private state and launch Gondolin's daemon and VM backend as UID/GID `65532`. Startup file checks and operator-managed filesystem protection are described in [security](agents/security.md#credentials-and-application-state).
 
 - `/var/lib/wormtamer`: contains `reviews.sqlite` and its sidecars; new state directories default to mode `0700`.
 - `/var/lib/wormtamer-reviews`: new workspace parents use mode `0711`; exposed review roots are owned by `65532`.
-- Review-workspace ancestors must be traversable by the tool identity for reviews to work. Keep this volume separate from state/configuration.
+- Review-workspace ancestors must be traversable by UID `65532` for Gondolin to mount the current review. Keep this volume separate from state/configuration.
 
 All configured repositories are available to every review. The single repository list is not a sharing policy. Keep the GitLab URL, PAT, model configuration, CI preference, and desired project list. The optional dashboard binding is described [below](#dashboard); there are no webhook-secret or sharing fields. Unknown configuration fields fail startup. Configuration defaults are documented in [architecture](agents/architecture.md#configuration).
 
@@ -53,9 +53,17 @@ docker run --detach \
 
 Alternatively use `docker compose up -d` with the supplied Compose file and a protected `config.json`. The default deployment publishes no ports. If enabling the dashboard, configure port publishing or routing yourself; none is added by the supplied Compose file. Container/process supervision and structured logs provide operational visibility.
 
-The bundled `pi-env` helper supports Linux x86-64 and ARM64. The image includes Node.js, Bash, Git, CA certificates, curl, ripgrep, fd, Python, and util-linux (`flock` and `setpriv`). Build locally with `docker build -t wormtamer .` when a Docker daemon is available.
-
 Keep both volumes persistent, including the workspace volume. A restart resumes unfinished Pi tasks and conversations; it must not delete the files those tools were using. Never start another writer against the same state or workspace volumes.
+
+## Review VMs
+
+The Linux x86-64 and ARM64 container includes QEMU and a Gondolin guest image. **No nested virtualization, privileged container, device mapping or configuration change is required.** Gondolin [selects the backend](https://github.com/earendil-works/gondolin/blob/v0.15.0/docs/backends.md#default-backend-selection) automatically. Without `/dev/kvm` it uses QEMU's slower TCG software emulation. Allow for the guest's default 1 GiB of RAM and two virtual CPUs in addition to the service.
+
+For hardware acceleration, grant UID/GID `65532` read/write access to the mapped `/dev/kvm`. Gondolin checks for KVM as the root controller, but the VM runs as `65532`. If only root has access, omit the device mapping or set `GONDOLIN_VMM=qemu` to avoid selecting libkrun, which requires KVM.
+
+The guest includes `pi-env`, Bash, Git, CA certificates, curl, ripgrep, fd, Python and Node.js. The container build downloads the guest components, not each review. To add review tools, extend the Alpine packages in [src/build-guest.ts](../src/build-guest.ts) and rebuild with `docker build -t wormtamer .`. Host packages installed by the startup script are not visible in the VM.
+
+See [security](agents/security.md#review-sandbox) for workspace and network access, and [reliability](agents/reliability.md#filesystem-and-lifecycle) for restart and cleanup behavior.
 
 ## Dashboard
 
@@ -69,7 +77,7 @@ For a reverse proxy mounted under a path prefix, use a trailing slash on the pub
 
 ## Optional startup setup
 
-Mount a trusted operator-maintained `/etc/wormtamer/setup.sh` read-only to install deployment-specific tools. For example:
+Mount a trusted operator-maintained `/etc/wormtamer/setup.sh` read-only to install deployment-specific **service-container** tools. For example:
 
 ```bash
 #!/bin/bash
