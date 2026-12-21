@@ -39,7 +39,7 @@ async function status(harness: Harness, config: Config, context: Context): Promi
     // model response, workspace path, or configuration object into the HTTP response.
     reviews.push({
       key, project: job.projectPath, mr: job.iid, head: job.head,
-      status: failed ? "failed" : job.status, workflowStatus: job.status,
+      status: failed && job.status !== "obsolete" ? "failed" : job.status, workflowStatus: job.status,
       taskStatus: task?.state.status ?? null, outcome,
       error: job.error ?? (failed ? `task_${outcome}` : null),
       startedAt: task?.startedAt ?? null, endedAt: task?.endedAt ?? null,

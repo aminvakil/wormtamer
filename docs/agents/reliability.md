@@ -2,9 +2,11 @@
 
 ## Admission and reconciliation
 
-The daemon scans every configured project at startup and five minutes after each completed cycle. Scans have no durable cursor: repeating them is safe because admission atomically creates the review-identity index entry, document, and Pi Durable task. Identity is GitLab instance, numeric project ID, MR IID, and head SHA. Existing jobs, including failures, are not reset by another scan.
+The daemon scans every configured project at startup and five minutes after each completed cycle. Scans have no durable cursor: repeating them is safe because admission atomically creates the review-identity index entry, document, and Pi Durable task. Identity is GitLab instance, numeric project ID, MR IID, and head SHA. A scan never retries an existing job.
 
 Only open, non-draft MRs are admitted. GitLab project paths are resolved exactly; a rename requires a configuration update. Each project scan reads up to ten pages of 100 open MRs and fails rather than claiming a complete scan beyond that bound. A project failure does not erase earlier admissions or prevent scanning other projects, except application-wide rate limiting stops the cycle.
+
+After a successful project scan, a failed review becomes `obsolete` if its MR is absent from the open list or has a different head. Drafts count as open. The failure details remain available, but Continue and retry are disabled until the same revision is current again.
 
 ## Review eligibility and CI
 
@@ -38,13 +40,13 @@ Permanent configuration/authorization errors fail. Unexpected application errors
 
 ### Manual continuation
 
-The dashboard's Continue action is available only for a terminal failed, faulted, aborted, or orphaned review with sufficient saved state. It never starts fresh investigation. Admission compares the displayed task ID and rechecks eligibility atomically, so duplicate or stale requests cannot create another attempt. The new task still validates repository authorization and the open MR's head, respects draft/CI waiting and the active-review slot, and reconciles publication markers.
+The dashboard's Continue action requires a terminal failure with sufficient saved state. [Obsolete failures](#admission-and-reconciliation) are not eligible. It never starts fresh investigation. Admission compares the displayed task ID and rechecks eligibility atomically, so duplicate or stale requests cannot create another attempt. The new task still validates repository authorization and the open MR's head, respects draft/CI waiting and the active-review slot, and reconciles publication markers.
 
 A saved final answer resumes publication without a model call or workspace reconstruction, preserving its publication identity. Otherwise the source conversation must be idle, have no live tasks (including compactions) or queued inputs, and Pi's derived context must end in a user message or tool results. Complete recorded checkout metadata must match the configured repository set. The dashboard uses local state only: GitLab state and commit availability are checked by the queued workflow, not guaranteed by the button.
 
 Model continuation creates a native Pi history fork owned by the new review task, then submits `type: "continue"` after preparation. A fork keeps Pi's transcript/compaction semantics while giving the new task cancellation ownership; the previous terminal task cannot own that new work. No replacement review prompt is submitted. Preparation rebuilds clean checkouts at the recorded heads and original merge base, at the recorded paths, in private credentialed staging. Missing commits, changed repository identities, or incompatible metadata fail rather than switching to current tips or a fresh review.
 
-Failed workspaces remain subject to normal deletion. Reconstruction does not restore local edits, generated files, home-directory changes, temporary output, or historical remote-ref tips. A separate context notice tells the agent that earlier tool results describe the previous workspace. Each explicit continuation receives a fresh [investigation budget](#investigation-budget), without counting its inherited history; a failed wrap-up instead continues with tools disabled, its incomplete flag retained, and a fresh wrap-up deadline. If the timeout was recorded but the wrap-up request was not yet admitted, continuation submits that wrap-up prompt first. Restart never refreshes an already-admitted deadline. Failures without answerable context or a saved final answer, and successful or published incomplete reviews, have no Continue action. The offline retry command remains separate and unchanged.
+Failed workspaces remain subject to normal deletion. Reconstruction does not restore local edits, generated files, home-directory changes, temporary output, or historical remote-ref tips. A separate context notice tells the agent that earlier tool results describe the previous workspace. Each explicit continuation receives a fresh [investigation budget](#investigation-budget), without counting its inherited history; a failed wrap-up instead continues with tools disabled, its incomplete flag retained, and a fresh wrap-up deadline. If the timeout was recorded but the wrap-up request was not yet admitted, continuation submits that wrap-up prompt first. Restart never refreshes an already-admitted deadline. Failures without answerable context or a saved final answer, and successful or published incomplete reviews, have no Continue action. Fresh investigation requires the separate [offline retry command](../deployment.md#retry-a-failed-or-incomplete-review).
 
 ### Investigation budget
 

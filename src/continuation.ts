@@ -15,7 +15,7 @@ export function failedReview(state: TaskState<unknown, unknown> | undefined): bo
 
 /** Local eligibility only; the workflow revalidates GitLab and fetches the recorded commits. */
 export async function findContinuation(harness: Harness, config: Config, job: Job, state: TaskState<unknown, unknown> | undefined, context: Context): Promise<Continuation | undefined> {
-  if (!failedReview(state) || !config.authorized_repositories.includes(job.projectPath)) return;
+  if (job.status === "obsolete" || !failedReview(state) || !config.authorized_repositories.includes(job.projectPath)) return;
   if (job.body !== null) return { kind: "publication" };
   if (!job.modelConversation || !job.cwd || !job.mergeBase || !job.targetBranch) return;
   const source = await harness.conversation(job.modelConversation, context);
@@ -46,6 +46,7 @@ export async function findContinuation(harness: Harness, config: Config, job: Jo
 
 /** Recheck the context used for eligibility before atomically admitting its successor. */
 export async function unchangedContinuation(tx: Tx, job: Job, candidate: Continuation): Promise<boolean> {
+  if (job.status === "obsolete") return false;
   if (candidate.kind === "publication") return job.body !== null;
   if (job.body !== null || job.modelConversation !== candidate.source ||
       await tx.latestEntryId(candidate.source) !== candidate.at) return false;

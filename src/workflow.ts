@@ -3,7 +3,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { contentText } from "@earendil-works/pi-ai";
 import {
   AssistantEntry, configure, defineTask, SubmissionSettled,
-  type Harness, type NextTaskState, type PhaseHandler, type RunningTask, type SettledSubmissionRecord,
+  type Cursor, type Harness, type NextTaskState, type PhaseHandler, type RunningTask, type SettledSubmissionRecord,
   type Storage, type SubmissionDraft, type TaskRuntime, type Tx,
 } from "@earendil-works/pi-durable";
 import type { Config } from "./config.js";
@@ -376,6 +376,7 @@ export function createWorkflow(deps: WorkflowDependencies, storage: Storage) {
     }, context);
   }
   async function reconcile(harness: Harness, context: Context) {
+    const openHeads = new Map<number, Map<number, string>>();
     for (const path of config.authorized_repositories) {
       context.abortSignal?.throwIfAborted();
       let project: Project;
@@ -390,6 +391,7 @@ export function createWorkflow(deps: WorkflowDependencies, storage: Storage) {
         if (error.retryAfterMs || error.category === "gitlab_rate_limited") break;
         continue;
       }
+      openHeads.set(project.id, new Map(mrs.map(mr => [mr.iid, mr.head])));
       for (const mr of mrs) {
         if (mr.draft || mr.state !== "opened") continue;
         const key = createHash("sha256").update(`${config.gitlab.base_url}\0${project.id}\0${mr.iid}\0${mr.head}`).digest("hex");
@@ -405,6 +407,24 @@ export function createWorkflow(deps: WorkflowDependencies, storage: Storage) {
       }
       log("debug", "project_reconciled", { project: path, open: mrs.length });
     }
+
+    // Only compare the current failed attempt against successfully scanned projects.
+    if (!openHeads.size) return;
+    let cursor: Cursor | undefined;
+    do {
+      cursor = await harness.commit(async (tx) => {
+        const page = await tx.scanTasks({ kind: task.definition.name, status: "terminal" }, 200, cursor);
+        for (const attempt of page.items) {
+          if (!failedReview(attempt.state)) continue;
+          const job = await tx.doc(Review, attempt.conversationId);
+          const heads = openHeads.get(job.projectId);
+          if (!heads || job.taskId !== attempt.id) continue;
+          if (heads.get(job.iid) !== job.head) job.status = "obsolete";
+          else if (job.status === "obsolete") job.status = "failed";
+        }
+        return page.next;
+      }, context);
+    } while (cursor);
   }
   async function retry(harness: Harness, key: string, context: Context) {
     await harness.commit(async (tx) => {
@@ -414,6 +434,7 @@ export function createWorkflow(deps: WorkflowDependencies, storage: Storage) {
       const job = await tx.doc(Review, conversationId);
       const previous = job.taskId ? await tx.task(job.taskId) : undefined;
       if (previous?.state.status !== "terminal") throw new Error("Review is not terminal");
+      if (job.status === "obsolete") throw new Error("Review is obsolete");
       if (job.status !== "failed" && job.status !== "incomplete" && previous.state.outcome.status === "completed") throw new Error("Review is neither failed nor incomplete");
       if (job.status === "incomplete") {
         job.body = null; job.noteId = null;
