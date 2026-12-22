@@ -7,7 +7,6 @@ Build a minimal, self-hosted, polling-only GitLab merge request reviewer. Each d
 ## Constraints
 
 - Use TypeScript, Node.js, Pi Durable's SQLite backend, and an API-key chat model from Pi AI's built-in catalog.
-- Build only on public APIs; never patch or fork internals or reimplement bundled tools, prompts, truncation, or replay behavior.
 - Use the pinned upstream pi-review rubric and base-branch prompt verbatim. Do not add the former custom review rubric or JSON schema.
 - Run reconciliation, durable review work, and the optional dashboard in one daemon and one replica. Its only mutating HTTP action is continuation of eligible failed reviews. Do not add webhooks or other mutating HTTP APIs without approval.
 - Keep deployments single-tenant. Do not add a control plane, provider abstraction, additional database, queue service, or parallel agent/job engine without an approved need.
@@ -17,6 +16,16 @@ Build a minimal, self-hosted, polling-only GitLab merge request reviewer. Each d
 - Keep credentials outside prompts, tool output, and review workspaces.
 - Keep deployment-specific company names, hostnames, and private gateway aliases out of code, documentation, and examples. Public model IDs are fine.
 - Keep review filesystem and shell access inside the [per-review Gondolin sandbox](docs/agents/security.md#review-sandbox). Do not add host execution fallback, a command allowlist, or structured repository/public-source tools without an explicitly approved change.
+
+## Upstream Dependencies
+
+- Build on top of Earendil Works products, including `pi-env`, `gondolin`, `pi-durable`, and other `@earendil-works/*` packages, as shipped.
+- Use only supported public APIs, configuration, and extension points.
+- Never modify, patch, fork, rebuild, monkey-patch, or bypass their internals.
+- Never reimplement bundled tools, prompts, truncation, replay behavior, or other upstream functionality.
+- Accept upstream behavior as authoritative, even when it appears incorrect. Do not introduce workarounds for actual or perceived upstream defects.
+- During reviews, distinguish Wormtamer integration defects from upstream limitations. Only the former are actionable findings.
+- If an upstream limitation blocks a requirement, report it and ask how to proceed rather than working around it.
 
 ## Documentation
 
