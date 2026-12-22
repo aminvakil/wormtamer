@@ -12,7 +12,7 @@ Wormtamer polls configured projects, reviews ready MR revisions with a configure
 - Runs filesystem and shell operations in a separate [Gondolin VM per review](docs/deployment.md#review-vms), including on hosts without nested virtualization.
 - Uses Pi Durable's unmodified `read`, `bash`, and `codemode` tools and their supplied instructions.
 - Uses the [pi-review rubric and base-branch prompt verbatim](vendor/pi-review/README.md), including its verdict and human-reviewer callouts.
-- Resumes agent work and durable waits from SQLite after restart; retains unfinished workspaces.
+- Resumes agent work and durable waits from SQLite after restart; rebuilds disposable checkouts from private review archives.
 - Reconciles publication markers after interrupted GitLab writes and suppresses equivalent patches within retained deployment state.
 
 Automatic lesson extraction is [deferred](docs/plans/automatic-review-lessons.md). This is a fresh-deployment stack: it imports no previous database, comments, or memories.

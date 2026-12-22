@@ -1,8 +1,13 @@
 import { spawn } from "node:child_process";
-import { lchown, lstat, mkdir, mkdtemp, readdir, rename, rm, rmdir, unlink } from "node:fs/promises";
+import { chmod, lstat, mkdir, rename, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import type { MergeRequest, Project } from "./gitlab.js";
+
+// Pi persists guest paths. Host volume paths never enter the VM.
+export const guestWorkspaces = "/workspace";
+export const workspaceArchive = "workspace.tar";
+export const workspaceArchiveSize = "archive-size";
+export const workspaceSize = "rootfs-size";
 
 export interface PreparedWorkspace {
   cwd: string;
@@ -11,8 +16,8 @@ export interface PreparedWorkspace {
 }
 
 export class WorkspaceError extends Error {
-  constructor(readonly category: string, readonly retryable: boolean) {
-    super("Workspace operation failed");
+  constructor(readonly category: string, readonly retryable: boolean, options?: ErrorOptions) {
+    super("Workspace operation failed", options);
     this.name = "WorkspaceError";
   }
 }
@@ -24,7 +29,7 @@ interface WorkspaceOptions {
 }
 
 const revision = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
-const failed = () => new WorkspaceError("repository_preparation_failed", true);
+const failed = (cause?: unknown) => new WorkspaceError("repository_preparation_failed", true, { cause });
 const invalid = () => new WorkspaceError("repository_preparation_invalid", false);
 
 export class Workspace {
@@ -45,7 +50,8 @@ export class Workspace {
     }
   }
 
-  async prepare(key: string, project: Project, mr: MergeRequest, projects: Project[], signal?: AbortSignal, restore?: PreparedWorkspace): Promise<PreparedWorkspace> {
+  async prepare(key: string, project: Project, mr: MergeRequest, projects: Project[],
+    { signal, restore, createArchive }: { signal?: AbortSignal; restore?: PreparedWorkspace; createArchive: boolean }): Promise<PreparedWorkspace> {
     this.validateKey(key);
     const deadline = AbortSignal.timeout(120_000);
     const stopped = signal ? AbortSignal.any([signal, deadline]) : deadline;
@@ -54,7 +60,10 @@ export class Workspace {
         throw new WorkspaceError(deadline.aborted ? "repository_preparation_timeout" : "repository_preparation_cancelled", true);
       }
     };
-    let stage: string | undefined;
+    const directory = join(this.root, key);
+    const stage = join(directory, "staging");
+    const root = join(guestWorkspaces, key);
+    let preparing = false;
     try {
       check();
       const ids = new Set<number>();
@@ -67,23 +76,20 @@ export class Workspace {
       }
       if (!projects.some(entry => entry.id === project.id && entry.path === project.path && entry.defaultBranch === project.defaultBranch) ||
           mr.projectId !== project.id || !Number.isSafeInteger(mr.iid) || mr.iid <= 0 || !revision.test(mr.head)) throw invalid();
-      if (restore && (restore.cwd !== join(this.root, key, `repo-${project.id}`) || !revision.test(restore.mergeBase) ||
+      if (restore && (restore.cwd !== join(root, `repo-${project.id}`) || !revision.test(restore.mergeBase) ||
           restore.repositories.length !== projects.length || new Set(restore.repositories.map(repo => repo.path)).size !== projects.length ||
           projects.some(entry => {
             const saved = restore.repositories.find(repo => repo.path === entry.path);
-            return !saved || saved.cwd !== join(this.root, key, `repo-${entry.id}`) || !revision.test(saved.head) ||
+            return !saved || saved.cwd !== join(root, `repo-${entry.id}`) || !revision.test(saved.head) ||
               (entry.id === project.id && saved.head !== mr.head);
           }))) throw new WorkspaceError("repository_restore_invalid", false);
 
-      await this.checkRoot();
-      const staging = join(this.root, ".staging");
-      await mkdir(staging, { mode: 0o700 }).catch(error => { if (error.code !== "EEXIST") throw error; });
-      const privateParent = await lstat(staging);
-      if (!privateParent.isDirectory() || privateParent.uid !== process.geteuid!() || (privateParent.mode & 0o777) !== 0o700) throw invalid();
-      // Only this attempt's destination may be rebuilt; durable agent runs at other keys survive.
-      await this.remove(key);
-      stage = await mkdtemp(join(staging, `${key}-`));
-      const setupHome = join(stage, ".setup");
+      // Rebuild only this key, including any staging left by an interrupted preparation.
+      await this.remove(key, stopped);
+      await mkdir(directory, { mode: 0o700 });
+      preparing = true;
+      await mkdir(stage, { mode: 0o700 });
+      const setupHome = join(directory, ".setup");
       await mkdir(setupHome, { mode: 0o700 });
       const env: NodeJS.ProcessEnv = {
         PATH: "/usr/bin:/bin", HOME: setupHome, XDG_CONFIG_HOME: setupHome, TMPDIR: setupHome,
@@ -109,12 +115,7 @@ export class Workspace {
       };
       const git = async (cwd: string, args: string[], authenticated = false) => {
         check();
-        try {
-          return await runGit(cwd, args, authenticated ? authEnv : env, stopped);
-        } catch {
-          check();
-          throw failed();
-        }
+        return runCommand("git", cwd, args, stopped, authenticated ? authEnv : env);
       };
       const ensureCommit = async (cwd: string, head: string) => {
         try { await git(cwd, ["cat-file", "-e", `${head}^{commit}`]); }
@@ -155,30 +156,52 @@ export class Workspace {
           }
         }
         remotes.push({ cwd, url });
-        repositories.push({ path: entry.path, cwd: join(this.root, key, `repo-${entry.id}`), head });
+        repositories.push({ path: entry.path, cwd: join(root, `repo-${entry.id}`), head });
       }
       // All credentialed process groups have exited. Inspect what will actually be handed off.
       for (const remote of remotes) {
         this.validateConfig(await git(remote.cwd, ["config", "--local", "--no-includes", "--null", "--list"]), remote.url);
       }
-      await rm(setupHome, { recursive: true, force: true });
+      const prepared = { cwd: join(root, `repo-${project.id}`), mergeBase, repositories };
+      if (!createArchive) {
+        // Tool-free wrap-up needs only the verified revisions. Finally removes staging.
+        check();
+        return prepared;
+      }
       await mkdir(join(stage, ".home"), { mode: 0o700 });
       await mkdir(join(stage, ".tmp"), { mode: 0o700 });
-      await this.handoff(stage, check);
+      // Include Git metadata and symlinks as-is, never the setup home or credentials.
+      const archive = join(directory, "preparing.tar");
+      await runCommand("tar", directory, ["-cf", archive, "-C", stage, "."], stopped);
+      const archiveBytes = (await lstat(archive)).size;
+      if (!Number.isSafeInteger(archiveBytes) || archiveBytes < 1) throw invalid();
+      // Measure before deleting staging so reconnects can reuse the disk budget.
+      const allocated = Number((await runCommand("du", stage, ["-s", "--block-size=1", "."], stopped)).split("\t")[0]);
+      const entries = Number((await runCommand("du", stage, ["-s", "--inodes", "."], stopped)).split("\t")[0]);
+      if (!Number.isSafeInteger(allocated) || allocated < 0 || !Number.isSafeInteger(entries) || entries < 1) throw invalid();
+      // Allow 16 KiB per inode for ext4, double the larger of allocated and tar
+      // bytes for block rounding and metadata, and reserve 2 GiB for OS and tools.
+      const bytes = Math.max(entries * 16384, 2 * allocated, 2 * archiveBytes);
+      const size = `${2 + Math.ceil(bytes / 1024 ** 3)}G`;
+      await writeFile(join(directory, workspaceArchiveSize), String(archiveBytes), { flag: "wx", mode: 0o400 });
+      await writeFile(join(directory, workspaceSize), size, { flag: "wx", mode: 0o400 });
+      await runCommand("rm", directory, ["-r", "--", stage, setupHome], stopped);
+      await chmod(archive, 0o400);
+      await rename(archive, join(directory, workspaceArchive));
       check();
-      await rename(stage, join(this.root, key));
-      stage = undefined;
-      return { cwd: join(this.root, key, `repo-${project.id}`), mergeBase, repositories };
+      preparing = false;
+      return prepared;
     } catch (error) {
-      throw error instanceof WorkspaceError ? error : failed();
+      // Translate subprocess and filesystem errors at the preparation boundary.
+      check();
+      throw error instanceof WorkspaceError ? error : failed(error);
     } finally {
-      if (stage) {
-        try { await rm(stage, { recursive: true, force: true }); } catch { throw failed(); }
-      }
+      // A cancelled traversal resumes with the next preparation or terminal cleanup budget.
+      if (preparing && !stopped.aborted) await this.remove(key, stopped);
     }
   }
 
-  async remove(key: string): Promise<void> {
+  async remove(key: string, signal = AbortSignal.timeout(30_000)): Promise<void> {
     this.validateKey(key);
     try {
       await this.checkRoot();
@@ -188,32 +211,12 @@ export class Workspace {
         return undefined;
       });
       if (!entry) return;
-      // The service-owned parent protects this fixed entry, not its contents.
-      if (!entry.isDirectory()) {
-        await unlink(path);
-        return;
-      }
-      await new Promise<void>((resolve, reject) => {
-        const child = spawn(process.execPath, [fileURLToPath(new URL("./workspace-cleanup.js", import.meta.url))], {
-          cwd: path, uid: 65532, gid: 65532,
-          env: {
-            PATH: "/usr/local/bin:/usr/bin:/bin", HOME: join(path, ".home"),
-            TMPDIR: join(path, ".tmp"), LANG: "C.UTF-8",
-          },
-          stdio: "ignore", timeout: 30_000, killSignal: "SIGKILL",
-        });
-        let failed = false;
-        child.once("error", () => { failed = true; });
-        child.once("close", code => {
-          if (failed || code !== 0) reject(new WorkspaceError("repository_cleanup_failed", true));
-          else resolve();
-        });
-      });
-      // Never traverse a tool-owned tree as the service, even if cleanup races
-      // surviving tool processes. A nonempty root fails rather than escalating.
-      await rmdir(path);
+      // Only service-private staging and archives, never a guest-writable tree.
+      if (!entry.isDirectory() || entry.uid !== process.geteuid!() || (entry.mode & 0o077) !== 0) throw invalid();
+      await runCommand("rm", this.root, ["-r", "--", path], signal);
     } catch (error) {
-      throw error instanceof WorkspaceError ? error : new WorkspaceError("repository_cleanup_failed", true);
+      if (error instanceof WorkspaceError) throw error;
+      throw new WorkspaceError("repository_cleanup_failed", true, { cause: error });
     }
   }
 
@@ -245,44 +248,44 @@ export class Workspace {
     }
     if (!origin) throw unsafe();
   }
-
-  private async handoff(path: string, check: () => void): Promise<void> {
-    check();
-    const info = await lstat(path);
-    if (info.isDirectory()) {
-      for (const name of await readdir(path)) await this.handoff(join(path, name), check);
-    }
-    // A repository symlink must never transfer ownership of its target.
-    await lchown(path, 65532, 65532);
-  }
 }
 
-function runGit(cwd: string, args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal): Promise<string> {
+function runCommand(command: string, cwd: string, args: string[], signal: AbortSignal,
+  env: NodeJS.ProcessEnv = { PATH: "/usr/bin:/bin", LANG: "C" }): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (signal.aborted) { reject(failed()); return; }
-    const child = spawn("git", args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "ignore"] });
+    signal.throwIfAborted();
+    const child = spawn(command, args, { cwd, env, detached: true, stdio: ["ignore", "pipe", "ignore"] });
     const chunks: Buffer[] = [];
     let size = 0;
     let unsuccessful = false;
+    let spawnError: Error | undefined;
     const killGroup = () => {
       if (child.pid) {
-        try { process.kill(-child.pid, "SIGKILL"); } catch { /* Already exited. */ }
+        try { process.kill(-child.pid, "SIGKILL"); }
+        catch (error) {
+          // An exited group is already gone. Report other signal failures at close.
+          if ((error as NodeJS.ErrnoException).code !== "ESRCH") unsuccessful = true;
+        }
       }
     };
     const cancel = () => { unsuccessful = true; killGroup(); };
     signal.addEventListener("abort", cancel, { once: true });
     if (signal.aborted) cancel();
-    child.stdout.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > 1024 * 1024) cancel();
-      else chunks.push(chunk);
+    child.on("error", error => { spawnError = error; killGroup(); });
+    // EMFILE and ENFILE can fail the spawn before Node creates stdout.
+    child.once("spawn", () => {
+      child.stdout.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > 1024 * 1024) cancel();
+        else chunks.push(chunk);
+      });
     });
-    child.on("error", () => { unsuccessful = true; killGroup(); });
     // Kill descendants even after a successful leader exit, before inspecting retained state.
     child.on("exit", killGroup);
     child.on("close", code => {
       signal.removeEventListener("abort", cancel);
-      if (unsuccessful || signal.aborted || code !== 0) reject(failed());
+      if (spawnError) reject(spawnError);
+      else if (unsuccessful || signal.aborted || code !== 0) reject(new Error(`${command} failed`));
       else resolve(Buffer.concat(chunks).toString("utf8"));
     });
   });

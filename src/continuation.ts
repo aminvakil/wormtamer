@@ -3,7 +3,7 @@ import type { Context } from "@earendil-works/chord/context";
 import { InboxDoc, LiveDoc, type ConversationId, type EntryId, type Harness, type TaskState, type Tx } from "@earendil-works/pi-durable";
 import type { Config } from "./config.js";
 import { Repositories, type Job } from "./state.js";
-import type { PreparedWorkspace } from "./workspace.js";
+import { guestWorkspaces, type PreparedWorkspace } from "./workspace.js";
 
 export type Continuation = { kind: "publication" } | {
   kind: "model"; source: ConversationId; at: EntryId; restore: PreparedWorkspace;
@@ -22,7 +22,7 @@ export async function findContinuation(harness: Harness, config: Config, job: Jo
   if (!source) return;
   const repositories = (await harness.snapshot(Repositories, source.id, context))?.repositories;
   const revision = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
-  const root = join(config.review_workspace_path, job.key);
+  const root = join(guestWorkspaces, job.key);
   if (!repositories || !revision.test(job.mergeBase) || repositories.length !== config.authorized_repositories.length ||
       new Set(repositories.map(repo => repo.path)).size !== repositories.length ||
       repositories.some(repo => !config.authorized_repositories.includes(repo.path) || !revision.test(repo.head) ||

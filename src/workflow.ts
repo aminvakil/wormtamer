@@ -171,6 +171,7 @@ export function createWorkflow(deps: WorkflowDependencies, storage: Storage) {
     if (!startingWrapUp && !await readyForWork(task, runtime, context, job)) return;
     const child = (await runtime.conversation(job.modelConversation!, context))!;
     let request: SubmissionDraft;
+    if (!job.incomplete) await environments.start(job.cwd!, runtime.signal);
     if (startingWrapUp) {
       // Only the transition to wrap-up interrupts the child, never a continuation.
       await child.abort(context, { background: true });
@@ -299,7 +300,9 @@ export function createWorkflow(deps: WorkflowDependencies, storage: Storage) {
         const projects: Project[] = [];
         for (const path of config.authorized_repositories) projects.push(await gitlab.project(path, runtime.signal));
         if (job.cwd) await environments.release(job.cwd);
-        const prepared = await workspace.prepare(job.key, project, mr, projects, runtime.signal, restore);
+        const prepared = await workspace.prepare(job.key, project, mr, projects, {
+          signal: runtime.signal, restore, createArchive: !job.incomplete,
+        });
         await runtime.commit(async (tx) => {
           const childId = restore ? job.modelConversation!
             : (await tx.createConversation({ ownership: { kind: "task", taskId: runtime.taskId } })).id;

@@ -22,12 +22,11 @@ RUN case "$(dpkg --print-architecture)" in \
         *) exit 1 ;; \
     esac \
     && apt-get update \
-    && apt-get install -y --no-install-recommends bash ca-certificates git ipxe-qemu passwd util-linux "$qemu" \
+    && apt-get install -y --no-install-recommends bash ca-certificates git ipxe-qemu passwd tar util-linux "$qemu" \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 65532 wormtamer-review \
     && useradd --system --uid 65532 --gid 65532 --create-home --shell /usr/sbin/nologin wormtamer-review \
-    && install -d -m 0700 -o root -g root /var/lib/wormtamer /etc/wormtamer \
-    && install -d -m 0711 -o root -g root /var/lib/wormtamer-reviews
+    && install -d -m 0700 -o root -g root /var/lib/wormtamer /etc/wormtamer /var/lib/wormtamer-reviews
 WORKDIR /app
 COPY --from=guest /app/guest ./guest
 ENV GONDOLIN_GUEST_DIR=/app/guest

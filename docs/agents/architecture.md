@@ -30,7 +30,7 @@ During investigation, the model receives exactly the stock `read`, `bash`, and `
 
 The [vendored pi-review prompts](../../vendor/pi-review/README.md) are exact literal values from a pinned upstream commit. The application substitutes the target branch and prepared merge-base SHA into the base-branch prompt and preserves upstream composition text. It does not add a review rubric, JSON schema, or structured findings renderer. The only follow-up prompt is for [timeout wrap-up](reliability.md#timeout-wrap-up): it requests supported findings from existing evidence, coverage limitations, and no approval verdict, without a model-facing time budget.
 
-The review prompt optionally includes the current repository's `REVIEW_GUIDELINES.md` when its root contains a `.pi` directory, using pi-review's suffix. It is read through the credential-free execution environment. The application does not load interactive Pi extensions or repository-local Pi system prompts. Separate context sections supply [deployment review instructions](../deployment.md#custom-review-instructions), the working directory and repository paths/revisions, and identify a reconstructed workspace on [manual continuation](reliability.md#manual-continuation), without modifying the vendored review prompts or stock tool instructions.
+The review prompt optionally includes the current repository's `REVIEW_GUIDELINES.md` when its root contains a `.pi` directory, using pi-review's suffix. It is read through the credential-free execution environment. The application does not load interactive Pi extensions or repository-local Pi system prompts. Separate context sections supply [deployment review instructions](../deployment.md#custom-review-instructions), the working directory and repository paths/revisions, and identify a [rebuilt workspace](reliability.md#filesystem-and-lifecycle), without modifying the vendored review prompts or stock tool instructions.
 
 Normal final answers are pi-review Markdown, including the verdict and non-blocking human callouts. Timeout wrap-ups retain the finding and callout format but replace the correctness verdict with an incomplete-review statement. The application accepts only a completed textual answer, checks size and configured-secret exclusion, and adds the reviewed head and a publication marker. Partial reviews also receive an application-generated incomplete-review notice; model Markdown is otherwise preserved.
 
@@ -40,7 +40,7 @@ Normal final answers are pi-review Markdown, including the verdict and non-block
 
 Trusted preparation fetches complete branch histories. The current checkout is detached at the verified MR ref head; the others are detached at their default-branch heads. It computes the target merge base before handoff. Repository contexts identify their initial revisions; the agent may subsequently mutate its working trees with ordinary Bash.
 
-Unfinished review roots, home directories, and command-output files survive service restart. Finished review roots are removed. There is no cross-review repository cache. See [security](security.md#review-sandbox) for credentialed staging and execution identities.
+A tool-enabled investigation retains its original checkouts in a private archive, not a running VM or its writable filesystem. Each VM gets a fresh copy at the same guest paths. There is no cross-review repository cache. See [recovery](reliability.md#filesystem-and-lifecycle) and [sandbox isolation](security.md#review-sandbox).
 
 ## State
 

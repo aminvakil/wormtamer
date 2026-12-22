@@ -72,8 +72,17 @@ export async function openReviewer(storage: Storage, models: Models, dependencie
       }),
       section("workspace_restoration", async (input, ctx) => {
         const data = await input.read.snapshot(Repositories, input.conversationId, ctx);
-        return data?.restored ? "This workspace was rebuilt at the recorded repository revisions to continue the saved review. Previous local edits, generated files, home-directory changes, temporary files and command-output spill files were not restored. Earlier tool results describe the previous workspace." : undefined;
-      }),
+        // Wrap-up releases the VM. Keep the notice already shown, not a new VM generation.
+        if (!input.agent.tools.length) {
+          const shown = input.shown.workspace_restoration;
+          if (shown !== undefined || !data?.restored) return shown;
+        }
+        if (!input.env) return;
+        // Pi only appends a section when its text changes, including across restarts.
+        const generation = dependencies.environments.restorationId(input.env.cwd, data?.restored);
+        if (!generation) return;
+        return `<workspace_restoration>\nThe workspace was rebuilt at the recorded repository revisions (generation ${generation}). Local edits, generated files, home-directory changes, temporary files and command-output spill files from the previous VM were not restored. Earlier tool results may describe that VM.\n</workspace_restoration>`;
+      }, { tag: false }), // input.shown already includes the tags.
     ],
   }));
   let opened: Harness | undefined;

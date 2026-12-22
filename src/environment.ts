@@ -1,67 +1,86 @@
-import { lstat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { constants, lstat, open, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { aborted } from "node:util";
-import { getNativeBinaryPath, nativeMounts, spawnNativeConnection, VM } from "@earendil-works/gondolin";
+import { getNativeBinaryPath, spawnNativeConnection, VM } from "@earendil-works/gondolin";
 import { Connection, RemoteError, RemoteExecutionEnv } from "@earendil-works/pi-env";
-import { containsPath } from "./config.js";
+import { guestWorkspaces, workspaceArchive, workspaceArchiveSize, workspaceSize } from "./workspace.js";
 import { ReviewError } from "./safety.js";
 
-function reviewVM(root: string): VM {
+function reviewVM(root: string, size: string): VM {
   const arch = process.arch;
   if (arch !== "x64" && arch !== "arm64") throw new ReviewError("review_vm_unsupported_arch");
   const daemon = getNativeBinaryPath({ platform: "linux", arch });
   if (!daemon) throw new ReviewError("review_vm_daemon_missing");
   return new VM({
     sandbox: { debug: false },
+    rootfs: { mode: "cow", size },
     native: {
       remote: false,
       connect: () => spawnNativeConnection([
         "/usr/bin/setpriv", "--reuid=65532", "--regid=65532", "--clear-groups", "--", daemon.path, ...daemon.args,
       ], { cwd: "/", env: { PATH: "/usr/bin:/bin", HOME: "/home/wormtamer-review" } }),
     },
-    // Bind at Pi's persisted path, never beneath Gondolin's synthetic tree.
-    vfs: {
-      fuseMount: containsPath("/data", root) ? "/mnt" : undefined,
-      mounts: { [root]: nativeMounts.host(root) },
-    },
-    env: {
-      HOME: join(root, ".home"), TMPDIR: join(root, ".tmp"), LANG: "C.UTF-8",
-      // Guest root sees the native mount's host ownership (65532).
-      GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "safe.directory", GIT_CONFIG_VALUE_0: `${root}/*`,
-    },
+    env: { HOME: join(root, ".home"), TMPDIR: join(root, ".tmp"), LANG: "C.UTF-8" },
   });
 }
 
 // Pi can return these diagnostics to the model. Never forward host error text or argv.
-const publicCodes = new Set([
-  "ENOENT", "EACCES", "EPERM", "ENOSPC", "ENOMEM", "ENOEXEC", "EIO",
-  "vm_start_timeout", "vm_start_cancelled", "start_failed", "invalid_request", "invalid_state", "image_unavailable",
+const transientCodes = new Set([
+  "vm_start_timeout", "ETIMEDOUT", "EAGAIN", "EBUSY", "EMFILE", "ENFILE", "ENOSPC", "ENOMEM", "EIO",
 ]);
-function failure(step: string, cause: unknown): string {
-  if (cause instanceof ReviewError) return cause.category;
-  const code = cause instanceof Error && "code" in cause ? cause.code : undefined;
-  return typeof code === "string" && publicCodes.has(code) ? `${step} failed (${code})` : `${step} failed`;
+const publicCodes = new Set([
+  ...transientCodes, "ENOENT", "EACCES", "EPERM", "ENOEXEC",
+  "vm_start_cancelled", "start_failed", "invalid_request", "invalid_state", "image_unavailable",
+  "review_vm_unsupported_arch", "review_vm_daemon_missing", "review_workspace_invalid", "review_workspace_import_failed",
+]);
+function failure(step: string, cause: unknown, timedOut = false): RemoteError {
+  const code = cause instanceof ReviewError ? cause.category : cause instanceof Error && "code" in cause ? cause.code : undefined;
+  const startupCode = timedOut ? "vm_start_timeout" : typeof code === "string" && publicCodes.has(code) ? code : undefined;
+  const message = startupCode ? `${step} failed (${startupCode})` : `${step} failed`;
+  // Pi Env preserves RemoteError fields, but flattens other exceptions to a message.
+  return new RemoteError({ code: "spawn_error", lost: true, message, startupCode });
 }
 
-function reviewEnvironment(cwd: string, root: string): RemoteExecutionEnv {
+function reviewEnvironment(cwd: string, root: string, directory: string) {
   const connection = new Connection({
     transport: async (token, events, signal) => {
       let pendingVM: VM | undefined;
       let step = "Review workspace validation";
+      const startup = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
       try {
-        // Only mount an existing, handed-off directory, never a symlink.
-        const entry = await lstat(root);
-        signal.throwIfAborted();
-        if (!entry.isDirectory() || entry.uid !== 65532) throw new ReviewError("review_workspace_invalid");
-
+        const parent = await lstat(directory);
+        if (!parent.isDirectory() || parent.uid !== 0 || (parent.mode & 0o077) !== 0) {
+          throw new ReviewError("review_workspace_invalid");
+        }
+        await using archive = await open(join(directory, workspaceArchive), constants.O_RDONLY | constants.O_NOFOLLOW);
+        const file = await archive.stat();
+        if (!file.isFile() || file.uid !== 0 || file.nlink !== 1 || (file.mode & 0o777) !== 0o400) {
+          throw new ReviewError("review_workspace_invalid");
+        }
+        // tar can accept a truncated archive ending at a member boundary.
+        const expectedBytes = await readFile(join(directory, workspaceArchiveSize), "utf8");
+        if (!Number.isSafeInteger(file.size) || file.size < 1 || expectedBytes !== String(file.size)) {
+          throw new ReviewError("review_workspace_invalid");
+        }
+        const size = await readFile(join(directory, workspaceSize), "utf8");
+        startup.throwIfAborted();
         step = "Gondolin VM configuration";
-        const vm = reviewVM(root);
+        const vm = reviewVM(root, size);
         pendingVM = vm;
-        // Pi's handshake watchdog starts when this transport returns, not during boot.
+        // Pi's handshake timer starts only after transport setup. Bound boot and
+        // extraction separately from the lifetime of the connected helper.
         step = "Gondolin VM startup";
-        await Promise.race([vm.start(), aborted(signal, vm)]);
-        signal.throwIfAborted();
+        await Promise.race([vm.start(), aborted(startup, vm)]);
+        startup.throwIfAborted();
+
+        step = "Review workspace extraction";
+        const result = await vm.exec([
+          "/bin/sh", "-ec", 'mkdir -p "$1" && exec /bin/tar -xf - -C "$1"', "prepare", root,
+        ], { cwd: "/", stdin: archive.createReadStream({ autoClose: false }), signal: startup, stdout: "ignore", stderr: "ignore" });
+        if (result.exitCode !== 0) throw new ReviewError("review_workspace_import_failed");
+        startup.throwIfAborted();
 
         step = "pi-env launch";
         const stdin = new PassThrough();
@@ -78,41 +97,57 @@ function reviewEnvironment(cwd: string, root: string): RemoteExecutionEnv {
           () => { state = "ready"; },
           () => { state = "closed"; },
         );
-        const end = (message: string) => {
+        const end = (error: RemoteError) => {
           if (state === "closed" || signal.aborted) return;
-          events.end(state === "ready" ? message : new RemoteError({ code: "spawn_error", lost: true, message }));
+          events.end(state === "ready" ? error.message : error);
         };
         void helper.result.then(
-          ({ exitCode, signal }) => end(`pi-env exited with code ${exitCode}${signal === undefined ? "" : ` (signal ${signal})`}`),
+          ({ exitCode, signal }) => end(new RemoteError({
+            code: "spawn_error", lost: true, message: `pi-env exited with code ${exitCode}${signal === undefined ? "" : ` (signal ${signal})`}`,
+          })),
           (cause: unknown) => end(failure("pi-env execution", cause)),
         );
         return {
           write: bytes => stdin.write(bytes),
           close() {
+            // Reserve the next generation on disconnect: Pi can render context
+            // before the first tool lazily boots its replacement.
+            if (state === "ready") {
+              entry.restored = true;
+              entry.generation = randomUUID();
+            }
             state = "closed";
             stdin.end();
             return vm.close();
           },
         };
       } catch (cause) {
-        // A failed boot or launch leaves no transport for Pi to close. Report
-        // both stages if stopping the partial VM also fails, without host details.
-        const message = failure(step, cause);
+        // A timed-out exec reports a generic abort. Capture the deadline before
+        // closing the partial VM; caller cancellation still takes precedence.
+        const error = failure(step, cause, startup.aborted && !signal.aborted);
         try {
           await pendingVM?.close();
         } catch (cleanup) {
-          throw new Error(`${message}; ${failure("Gondolin VM cleanup", cleanup)}`, { cause: cleanup });
+          // An unconfirmed shutdown is not a retryable boot failure.
+          throw new Error(`${error.message}; ${failure("Gondolin VM cleanup", cleanup).message}`, { cause: cleanup });
         }
         signal.throwIfAborted();
-        throw new Error(message, { cause });
+        throw error;
       }
     },
   });
-  return new RemoteExecutionEnv({ id: `wormtamer:gondolin:${basename(root)}`, cwd, connection });
+  const entry = {
+    env: new RemoteExecutionEnv({ id: `wormtamer:gondolin:${basename(root)}`, cwd, connection }),
+    // Only initial submission marks a workspace fresh. After restart Pi can
+    // resume directly in a model request or tool call, without that submission.
+    restored: true,
+    generation: randomUUID(),
+  };
+  return entry;
 }
 
 export class EnvironmentPool {
-  private readonly environments = new Map<string, RemoteExecutionEnv>();
+  private readonly environments = new Map<string, ReturnType<typeof reviewEnvironment>>();
   private closing?: Promise<void>;
 
   constructor(private readonly workspaceRoot: string) {
@@ -124,27 +159,46 @@ export class EnvironmentPool {
   env(cwd: string): RemoteExecutionEnv {
     if (this.closing) throw new Error("Environment pool is closed");
     const root = dirname(cwd);
-    if (dirname(root) !== this.workspaceRoot || !/^[a-f0-9]{64}$/.test(basename(root)) || !/^repo-[1-9]\d*$/.test(basename(cwd))) {
+    if (dirname(root) !== guestWorkspaces || !/^[a-f0-9]{64}$/.test(basename(root)) || !/^repo-[1-9]\d*$/.test(basename(cwd))) {
       throw new ReviewError("review_workspace_invalid");
     }
-    let env = this.environments.get(root);
-    if (!env) {
-      env = reviewEnvironment(cwd, root);
-      this.environments.set(root, env);
+    let entry = this.environments.get(root);
+    if (!entry) {
+      entry = reviewEnvironment(cwd, root, join(this.workspaceRoot, basename(root)));
+      this.environments.set(root, entry);
     }
-    return env;
+    return entry.env;
+  }
+
+  async start(cwd: string, signal: AbortSignal) {
+    const env = this.env(cwd);
+    try {
+      await env.connection.info(signal);
+    } catch (cause) {
+      // A failed boot or import must stop admission, not look like absent guidelines.
+      signal.throwIfAborted();
+      const code = cause instanceof RemoteError ? cause.fields.startupCode : undefined;
+      const category = typeof code === "string" && publicCodes.has(code) ? code : "review_environment_start_failed";
+      throw new ReviewError(category, transientCodes.has(category), { cause });
+    }
+    this.environments.get(dirname(cwd))!.restored = false;
+  }
+
+  restorationId(cwd: string, continued = false) {
+    const entry = this.environments.get(dirname(cwd));
+    return entry && (continued || entry.restored) ? entry.generation : undefined;
   }
 
   async release(cwd: string) {
     const root = dirname(cwd);
-    const env = this.environments.get(root);
-    if (!env) return;
-    await env.connection.close();
+    const entry = this.environments.get(root);
+    if (!entry) return;
+    await entry.env.connection.close();
     this.environments.delete(root);
   }
 
   close(): Promise<void> {
-    return this.closing ??= Promise.all([...this.environments.values()].map(env => env.connection.close()))
+    return this.closing ??= Promise.all([...this.environments.values()].map(entry => entry.env.connection.close()))
       .then(() => { this.environments.clear(); });
   }
 }

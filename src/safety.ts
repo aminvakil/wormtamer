@@ -1,5 +1,5 @@
 export class ReviewError extends Error {
-  constructor(readonly category: string, readonly retryable = false) { super(category); }
+  constructor(readonly category: string, readonly retryable = false, options?: ErrorOptions) { super(category, options); }
 }
 
 export function rejectSecrets(text: string, secrets: readonly string[]): void {

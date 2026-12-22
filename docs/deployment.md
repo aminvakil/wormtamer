@@ -7,8 +7,7 @@ Run one container and one writable Pi Durable harness per installation. Start wi
 Use [config.example.json](../config.example.json). Keep the real file outside version control, readable by the service, and mount it read-only at `/etc/wormtamer/config.json`. The service runs as root to prepare private state and launch Gondolin's daemon and VM backend as UID/GID `65532`. Startup file checks and operator-managed filesystem protection are described in [security](agents/security.md#credentials-and-application-state).
 
 - `/var/lib/wormtamer`: contains `reviews.sqlite` and its sidecars; new state directories default to mode `0700`.
-- `/var/lib/wormtamer-reviews`: new workspace parents use mode `0711`; exposed review roots are owned by `65532`.
-- Review-workspace ancestors must be traversable by UID `65532` for Gondolin to mount the current review. Keep this volume separate from state/configuration.
+- `/var/lib/wormtamer-reviews`: private staging and review archives. New directories use mode `0700`; UID `65532` needs no access. Keep this volume separate from state/configuration. `review_workspace_path` selects host storage, not guest paths.
 
 All configured repositories are available to every review. The single repository list is not a sharing policy. Keep the GitLab URL, PAT, model configuration, CI preference, and desired project list. The optional dashboard binding is described [below](#dashboard); there are no webhook-secret or sharing fields. Unknown configuration fields fail startup. Configuration defaults are documented in [architecture](agents/architecture.md#configuration).
 
@@ -53,7 +52,7 @@ docker run --detach \
 
 Alternatively use `docker compose up -d` with the supplied Compose file and a protected `config.json`. The default deployment publishes no ports. If enabling the dashboard, configure port publishing or routing yourself; none is added by the supplied Compose file. Container/process supervision and structured logs provide operational visibility.
 
-Keep both volumes persistent, including the workspace volume. A restart resumes unfinished Pi tasks and conversations; it must not delete the files those tools were using. Never start another writer against the same state or workspace volumes.
+Keep both volumes persistent. A restart resumes unfinished Pi tasks and conversations using the original review archives. Never start another writer against the same state or workspace volumes. Finish active reviews before upgrading: previous workspace formats cannot be resumed.
 
 ## Review VMs
 
@@ -61,7 +60,9 @@ The Linux x86-64 and ARM64 container includes QEMU and a Gondolin guest image. *
 
 For hardware acceleration, grant UID/GID `65532` read/write access to the mapped `/dev/kvm`. Gondolin checks for KVM as the root controller, but the VM runs as `65532`. If only root has access, omit the device mapping or set `GONDOLIN_VMM=qemu` to avoid selecting libkrun, which requires KVM.
 
-The guest includes `pi-env`, Bash, Git, CA certificates, curl, ripgrep, fd, Python and Node.js. The container build downloads the guest components, not each review. To add review tools, extend the Alpine packages in [src/build-guest.ts](../src/build-guest.ts) and rebuild with `docker build -t wormtamer .`. Host packages installed by the startup script are not visible in the VM.
+Allow space for the checkouts and uncompressed archive together during preparation. Gondolin's [disposable overlay](https://github.com/earendil-works/gondolin/blob/v0.15.0/docs/snapshots.md#root-disk-modes) also needs space for the extracted files and tool output in the container's temporary directory (`/tmp`), not on the archive volume.
+
+The guest includes `pi-env`, Bash, Git, GNU tar, CA certificates, curl, ripgrep, fd, Python and Node.js. The container build downloads the guest components, not each review. To add review tools, extend the Alpine packages in [src/build-guest.ts](../src/build-guest.ts) and rebuild with `docker build -t wormtamer .`. Host packages installed by the startup script are not visible in the VM.
 
 See [security](agents/security.md#review-sandbox) for workspace and network access, and [reliability](agents/reliability.md#filesystem-and-lifecycle) for restart and cleanup behavior.
 
@@ -116,6 +117,6 @@ Retry durably queues work and exits without starting reconciliation or model exe
 
 ## Backups
 
-Stop the service and back up both volumes together, including SQLite WAL/SHM files if present and unfinished review workspaces. Restore them together while stopped and start only one container. Do not copy only a live SQLite main file, and do not restore a resumable conversation without its workspace.
+Stop the service and back up both volumes together, including SQLite WAL/SHM files if present and unfinished reviews' archives with their `archive-size` and `rootfs-size` files. Restore them together while stopped and start only one container. Do not copy only a live SQLite main file, and do not restore a resumable investigation without its archive.
 
 Protect backups as private source data: Pi stores conversations and tool results. SQLite and transcript history grow over time; no retention/pruning policy is implemented. Monitor both persistent-state and workspace capacity. The stock SQLite WAL/NORMAL durability boundary is described in [reliability](agents/reliability.md#filesystem-and-lifecycle).

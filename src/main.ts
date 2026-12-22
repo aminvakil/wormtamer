@@ -1,4 +1,4 @@
-import { access, chmod, constants, lstat, mkdir, realpath } from "node:fs/promises";
+import { access, constants, lstat, mkdir, realpath } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
@@ -12,8 +12,7 @@ async function preparePaths(config: Config, configPath: string) {
   if (process.getuid?.() !== 0) throw new Error("Run the service in its container: it needs UID 0 to launch review VMs as UID 65532");
   const state = dirname(config.database_path);
   await mkdir(state, { recursive: true, mode: 0o700 });
-  const created = await mkdir(config.review_workspace_path, { recursive: true, mode: 0o711 });
-  if (created) await chmod(config.review_workspace_path, 0o711);
+  await mkdir(config.review_workspace_path, { recursive: true, mode: 0o700 });
   const realState = await realpath(state);
   const realWork = await realpath(config.review_workspace_path);
   if (containsPath(realState, realWork) || containsPath(realWork, realState) || containsPath(realWork, await realpath(configPath))) throw new Error("Keep workspaces separate from private state and configuration");
